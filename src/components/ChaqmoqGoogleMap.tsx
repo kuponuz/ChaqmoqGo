@@ -16,12 +16,12 @@ import {
   ShieldCheck,
   ExternalLink,
   Maximize2,
-  AlertTriangle,
   Zap,
   Tag,
 } from 'lucide-react';
 import { Deal, Store as StoreType } from '../types';
 import { playSound } from '../utils/sound';
+import { ChaqmoqOpenStreetMap } from './ChaqmoqOpenStreetMap';
 
 const GOOGLE_MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) || '';
 
@@ -408,13 +408,20 @@ const MapInner: React.FC<ChaqmoqGoogleMapProps> = ({
 
   if (loadingStatus === APILoadingStatus.FAILED || loadingStatus === APILoadingStatus.AUTH_FAILURE) {
     return (
-      <div className="w-full h-full flex flex-col items-center justify-center bg-neutral-100 p-6 text-center space-y-2">
-        <AlertTriangle className="w-8 h-8 text-amber-600" />
-        <p className="text-sm font-black text-neutral-900">Xaritani yuklab bo'lmadi</p>
-        <p className="text-xs text-neutral-600 max-w-sm">
-          Internet aloqasini yoki Google Maps API kaliti sozlamalarini tekshirib ko'ring.
-        </p>
-      </div>
+      <ChaqmoqOpenStreetMap
+        stores={stores}
+        deals={deals}
+        activeRegion={activeRegion}
+        activeDistrict={activeDistrict}
+        userLat={userLat}
+        userLng={userLng}
+        useGps={useGps}
+        radiusKm={radiusKm}
+        selectedStoreId={selectedStoreId}
+        onSelectStore={onSelectStore}
+        onSelectDeal={onSelectDeal}
+        onRequestGps={onRequestGps}
+      />
     );
   }
 
@@ -631,20 +638,7 @@ const MapInner: React.FC<ChaqmoqGoogleMapProps> = ({
 
 export const ChaqmoqGoogleMap: React.FC<ChaqmoqGoogleMapProps> = (props) => {
   if (!GOOGLE_MAPS_API_KEY) {
-    return (
-      <div
-        className={`w-full h-full flex flex-col items-center justify-center bg-neutral-100 p-6 text-center space-y-2 ${
-          props.className || ''
-        }`}
-        style={{ minHeight: '280px' }}
-      >
-        <MapPin className="w-8 h-8 text-amber-600" />
-        <p className="text-sm font-black text-neutral-900">Google Maps API kaliti sozlanmagan</p>
-        <p className="text-xs text-neutral-600 max-w-sm">
-          Xarita ishlashi uchun <code>VITE_GOOGLE_MAPS_API_KEY</code> muhit o'zgaruvchisini kiriting.
-        </p>
-      </div>
-    );
+    return <ChaqmoqOpenStreetMap {...props} />;
   }
 
   return (
