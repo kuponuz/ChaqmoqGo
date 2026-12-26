@@ -51,7 +51,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
   initialDealId,
   deals,
   storeName,
-  storePhone = '+998 90 321 45 67',
+  storePhone = '',
   cards = [],
   onConfirmPayment,
 }) => {

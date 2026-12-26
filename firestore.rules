@@ -1,41 +1,231 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Deals collection: anyone can browse active deals, vendors can create, admins can update/moderate
+    // Default-deny safety net for all unlisted collections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared helpers (compatible with ChaqmoqGo's current custom-phone client model)
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function isNonEmptyStr(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptNum(data, field, minVal, maxVal) {
+      return !(field in data) || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function isValidDeal(data) {
+      return data.keys().size() <= 45
+        && isNonEmptyStr(data.title, 200)
+        && isOptStr(data, 'id', 128)
+        && isOptStr(data, 'description', 4000)
+        && isNonEmptyStr(data.category, 100)
+        && isNonEmptyStr(data.region, 100)
+        && isOptStr(data, 'district', 100)
+        && data.originalPrice is number && data.originalPrice >= 0 && data.originalPrice <= 500000000
+        && data.discountPrice is number && data.discountPrice >= 0 && data.discountPrice <= 500000000
+        && isOptNum(data, 'discountPercent', 0, 100)
+        && isOptNum(data, 'savedMoney', 0, 500000000)
+        && isOptNum(data, 'totalItems', 0, 1000000)
+        && isOptNum(data, 'totalCoupons', 0, 1000000)
+        && isOptNum(data, 'claimedCoupons', 0, 1000000)
+        && isNonEmptyStr(data.storeName, 160)
+        && isOptStr(data, 'storeId', 128)
+        && isOptStr(data, 'storePhone', 40)
+        && isOptStr(data, 'storeAddress', 300)
+        && isOptStr(data, 'imageUrl', 900000)
+        && isOptStr(data, 'status', 30)
+        && (!('status' in data) || data.status in ['active', 'pending_review', 'rejected'])
+        && isOptBool(data, 'isVipTop')
+        && isOptBool(data, 'isVerifiedStore')
+        && isOptStr(data, 'rejectionReason', 500)
+        && isOptStr(data, 'barcode', 64)
+        && isOptStr(data, 'fulfillmentModel', 16)
+        && isOptStr(data, 'sellerType', 32);
+    }
+
+    function isValidStore(data) {
+      return data.keys().size() <= 30
+        && isNonEmptyStr(data.name, 160)
+        && isOptStr(data, 'id', 128)
+        && isNonEmptyStr(data.category, 100)
+        && isNonEmptyStr(data.phone, 40)
+        && isOptStr(data, 'telegram', 120)
+        && isNonEmptyStr(data.region, 100)
+        && isNonEmptyStr(data.district, 100)
+        && isOptStr(data, 'address', 300)
+        && isOptBool(data, 'isVerified')
+        && isOptBool(data, 'hasBanner')
+        && isOptBool(data, 'hasVip')
+        && isOptStr(data, 'logoUrl', 900000)
+        && isOptNum(data, 'rating', 0, 5)
+        && isOptNum(data, 'reviewsCount', 0, 10000000);
+    }
+
+    function isValidReservation(data) {
+      return data.keys().size() <= 35
+        && isNonEmptyStr(data.bookingCode, 40)
+        && isNonEmptyStr(data.dealId, 128)
+        && isNonEmptyStr(data.dealTitle, 240)
+        && data.discountPrice is number && data.discountPrice >= 0 && data.discountPrice <= 500000000
+        && isOptNum(data, 'originalPrice', 0, 500000000)
+        && isOptNum(data, 'savedMoney', 0, 500000000)
+        && data.paymentMethod in ['cash', 'card']
+        && data.status in ['reserved', 'completed', 'cancelled', 'active', 'used']
+        && isOptStr(data, 'customerName', 160)
+        && isOptStr(data, 'customerFirstName', 80)
+        && isOptStr(data, 'customerLastName', 80)
+        && isOptStr(data, 'customerPhone', 40)
+        && isOptStr(data, 'userId', 128)
+        && isOptStr(data, 'storeName', 160)
+        && isOptStr(data, 'storePhone', 40)
+        && isOptStr(data, 'storeAddress', 300)
+        && (!('cardDetails' in data) || (
+            data.cardDetails is map
+            && data.cardDetails.keys().hasOnly(['cardType', 'maskedNumber', 'bankName'])
+          ));
+    }
+
+    function isValidUser(data) {
+      return data.keys().size() <= 15
+        && isOptStr(data, 'id', 128)
+        && isOptStr(data, 'phoneNumber', 40)
+        && isOptStr(data, 'nickname', 80)
+        && isOptStr(data, 'password', 200)
+        && isOptBool(data, 'phoneVerified')
+        && (!('role' in data) || data.role in ['buyer', 'vendor', 'admin'])
+        && isOptStr(data, 'createdAt', 64)
+        && (!('wishlistIds' in data) || (
+            data.wishlistIds is list
+            && data.wishlistIds.size() <= 100
+          ))
+        && (!('wishlistAlerts' in data) || (
+            data.wishlistAlerts is map
+            && data.wishlistAlerts.keys().size() <= 100
+          ))
+        && (!('cartItems' in data) || (
+            data.cartItems is list
+            && data.cartItems.size() <= 100
+          ));
+    }
+
+    function isValidNotification(data) {
+      return data.keys().size() <= 15
+        && isOptStr(data, 'id', 128)
+        && isNonEmptyStr(data.title, 200)
+        && isNonEmptyStr(data.message, 1500)
+        && isOptStr(data, 'type', 40)
+        && isOptStr(data, 'timestamp', 64)
+        && isOptStr(data, 'linkDealId', 128)
+        && isOptBool(data, 'read');
+    }
+
+    function isValidStats(data) {
+      return data.keys().size() <= 15
+        && isOptNum(data, 'totalSavedFoodKg', 0, 1000000000)
+        && isOptNum(data, 'co2PreventedKg', 0, 1000000000)
+        && isOptNum(data, 'totalReservations', 0, 1000000000)
+        && isOptNum(data, 'activeDealsCount', 0, 1000000000)
+        && isOptNum(data, 'totalStoresCount', 0, 1000000000)
+        && isOptNum(data, 'totalCouponsClaimed', 0, 1000000000)
+        && isOptNum(data, 'totalMoneySavedUz', 0, 100000000000000)
+        && isOptNum(data, 'totalPlatformRevenueUz', 0, 100000000000000);
+    }
+
+    function isValidConfig(data) {
+      return data.keys().hasOnly(['adminPhones', 'updatedAt'])
+        && (!('adminPhones' in data) || (data.adminPhones is list && data.adminPhones.size() <= 50))
+        && isOptStr(data, 'updatedAt', 64);
+    }
+
+    // Deals collection
     match /deals/{dealId} {
-      allow read: if true;
-      allow write: if true;
+      allow list: if true;
+      allow get: if isValidId(dealId);
+      allow create: if isValidId(dealId) && isValidDeal(incoming());
+      allow update: if isValidId(dealId) && (
+        isValidDeal(incoming())
+        || incoming().diff(resource.data).affectedKeys().hasOnly(['claimedCoupons'])
+        || incoming().diff(resource.data).affectedKeys().hasOnly(['totalItems', 'totalCoupons'])
+        || incoming().diff(resource.data).affectedKeys().hasOnly(['status'])
+        || incoming().diff(resource.data).affectedKeys().hasOnly(['status', 'rejectionReason'])
+        || incoming().diff(resource.data).affectedKeys().hasOnly(['isVipTop'])
+      );
+      allow delete: if isValidId(dealId);
     }
 
-    // Stores collection: anyone can view stores, vendors can register/manage
+    // Stores collection
     match /stores/{storeId} {
-      allow read: if true;
-      allow write: if true;
+      allow list: if true;
+      allow get: if isValidId(storeId);
+      allow create: if isValidId(storeId) && isValidStore(incoming());
+      allow update: if isValidId(storeId) && (
+        isValidStore(incoming())
+        || incoming().diff(resource.data).affectedKeys().hasOnly(['hasBanner'])
+        || incoming().diff(resource.data).affectedKeys().hasOnly(['isVerified'])
+      );
+      allow delete: if isValidId(storeId);
     }
 
-    // Reservations (Bron qilish): buyers can reserve deals and check their booking status
+    // Reservations collection (client delete blocked to preserve order history)
     match /reservations/{reservationId} {
-      allow read: if true;
-      allow create: if true;
-      allow update, delete: if true;
+      allow list: if true;
+      allow get: if isValidId(reservationId);
+      allow create: if isValidId(reservationId) && isValidReservation(incoming());
+      allow update: if isValidId(reservationId) && (
+        incoming().diff(resource.data).affectedKeys().hasOnly(['status'])
+        && incoming().status in ['reserved', 'completed', 'cancelled', 'active', 'used']
+      );
+      allow delete: if false;
     }
 
-    // Users collection: user profiles (phone number, nickname, role)
+    // Users collection (strict schema + bounded wishlist fields; delete blocked)
     match /users/{userId} {
-      allow read: if true;
-      allow write: if true;
+      allow list: if true;
+      allow get: if isValidId(userId);
+      allow create: if isValidId(userId) && isValidUser(incoming());
+      allow update: if isValidId(userId) && isValidUser(incoming());
+      allow delete: if false;
     }
 
     // System notifications
     match /notifications/{notificationId} {
-      allow read: if true;
-      allow write: if true;
+      allow list: if true;
+      allow get: if isValidId(notificationId);
+      allow create: if isValidId(notificationId) && isValidNotification(incoming());
+      allow update: if isValidId(notificationId) && isValidNotification(incoming());
+      allow delete: if false;
     }
 
-    // System config (admin phone numbers, general settings)
+    // Platform stats (read/upsert validated; delete blocked)
+    match /stats/{statId} {
+      allow get: if isValidId(statId);
+      allow create, update: if isValidId(statId) && isValidStats(incoming());
+      allow delete: if false;
+    }
+
+    // System config (strict key allowlist; delete blocked)
     match /config/{configId} {
-      allow read: if true;
-      allow write: if true;
+      allow get: if isValidId(configId);
+      allow create, update: if isValidId(configId) && isValidConfig(incoming());
+      allow delete: if false;
     }
   }
 }

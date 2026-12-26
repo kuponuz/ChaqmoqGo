@@ -88,6 +88,7 @@ export interface Reservation {
   customerFirstName?: string;
   customerLastName?: string;
   customerPhone?: string;
+  userId?: string;
   status: 'reserved' | 'completed' | 'cancelled' | 'active' | 'used';
   reservedAt?: string;
   claimedAt?: string;
@@ -163,6 +164,14 @@ export interface UserProfile {
   phoneVerified?: boolean;
   role: UserRole;
   createdAt: string;
+  wishlistIds?: string[];
+  wishlistAlerts?: Record<string, boolean>;
+  cartItems?: Array<{
+    dealId: string;
+    quantity: number;
+    selectedVariant?: string;
+    selected: boolean;
+  }>;
 }
 
 export interface UserCard {

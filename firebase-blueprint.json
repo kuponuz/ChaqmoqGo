@@ -75,6 +75,7 @@
         "customerFirstName": { "type": "string", "description": "Xaridor ismi" },
         "customerLastName": { "type": "string", "description": "Xaridor familiyasi" },
         "customerPhone": { "type": "string", "description": "Xaridor telefoni" },
+        "userId": { "type": "string", "description": "Xaridor akkaunt ID" },
         "status": { "type": "string", "description": "Holat: reserved, completed, cancelled" },
         "reservedAt": { "type": "string", "description": "Band qilingan vaqt" },
         "expiresAt": { "type": "string", "description": "Bandlik amal qilish muddati" }
@@ -96,23 +97,39 @@
     },
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Foydalanuvchi akkaunti (telefon, nik, parol, rol)",
+      "description": "Foydalanuvchi akkaunti (telefon, nik, rol va sevimlilar)",
       "type": "object",
       "properties": {
         "phoneNumber": { "type": "string", "description": "Telefon raqami" },
         "nickname": { "type": "string", "description": "Nik (foydalanuvchi nomi)" },
         "password": { "type": "string", "description": "Xavfsizlik paroli" },
         "role": { "type": "string", "description": "Foydalanuvchi roli: buyer, vendor, admin" },
-        "createdAt": { "type": "string", "description": "Ro'yxatdan o'tgan sana" }
+        "createdAt": { "type": "string", "description": "Ro'yxatdan o'tgan sana" },
+        "wishlistIds": { "type": "array", "description": "Sevimli mahsulot IDlari (maks 100)" },
+        "wishlistAlerts": { "type": "object", "description": "Narx tushishi xabari sozlamalari" },
+        "cartItems": { "type": "array", "description": "Foydalanuvchining shaxsiy savati (maks 100)" }
       },
       "required": ["phoneNumber", "nickname", "role"]
+    },
+    "PlatformStats": {
+      "title": "PlatformStats",
+      "description": "Platforma umumiy statistikasi",
+      "type": "object",
+      "properties": {
+        "totalSavedFoodKg": { "type": "number", "description": "Tejalgan mahsulot (kg)" },
+        "co2PreventedKg": { "type": "number", "description": "Kamaytirilgan CO2 (kg)" },
+        "totalReservations": { "type": "number", "description": "Jami band qilishlar soni" },
+        "totalCouponsClaimed": { "type": "number", "description": "Olingan kuponlar soni" },
+        "totalMoneySavedUz": { "type": "number", "description": "Jami tejalgan summa (so'm)" },
+        "totalPlatformRevenueUz": { "type": "number", "description": "Platforma daromadi (so'm)" }
+      }
     },
     "SystemConfig": {
       "title": "SystemConfig",
       "description": "Tizim konfiguratsiyasi va admin telefon raqamlari",
       "type": "object",
       "properties": {
-        "adminPhones": { "type": "string", "description": "Ruxsat etilgan admin telefon raqamlari ro'yxati" },
+        "adminPhones": { "type": "array", "description": "Ruxsat etilgan admin telefon raqamlari ro'yxati" },
         "updatedAt": { "type": "string", "description": "Oxirgi yangilanish vaqti" }
       }
     }
@@ -137,6 +154,10 @@
     "/notifications/{notificationId}": {
       "schema": "Notification",
       "description": "Tizim bildirishnomalari"
+    },
+    "/stats/{statId}": {
+      "schema": "PlatformStats",
+      "description": "Platforma umumiy statistikasi"
     },
     "/config/{configId}": {
       "schema": "SystemConfig",

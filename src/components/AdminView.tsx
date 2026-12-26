@@ -42,6 +42,7 @@ interface AdminViewProps {
   onRemoveAdminPhone?: (phone: string) => Promise<boolean>;
   currentUserPhone?: string;
   onRefreshDeals?: () => Promise<void>;
+  onClearAllDemoData?: () => Promise<void>;
 }
 
 export const AdminView: React.FC<AdminViewProps> = ({
@@ -59,6 +60,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   onRemoveAdminPhone,
   currentUserPhone = '',
   onRefreshDeals,
+  onClearAllDemoData,
 }) => {
   const [activeTab, setActiveTab] = useState<'moderation' | 'deals' | 'stores' | 'broadcast' | 'stats' | 'admins'>('moderation');
 
@@ -84,9 +86,13 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const [confirmDeleteStoreId, setConfirmDeleteStoreId] = useState<string | null>(null);
   const [deletingStoreId, setDeletingStoreId] = useState<string | null>(null);
 
+  // Clear all demo/test data inline confirmation state
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [clearingAll, setClearingAll] = useState(false);
+
   // Broadcast & Telegram state
-  const [pushTitle, setPushTitle] = useState('🔥 Kechki 19:00+ Maxsus Aksiyalar!');
-  const [pushMessage, setPushMessage] = useState('Bugun Safia va Rayhon restoranlaridan 50%+ chegirmada yangi taomlarni xarid qiling va ovqat isrofiga chek qo\'ying!');
+  const [pushTitle, setPushTitle] = useState('');
+  const [pushMessage, setPushMessage] = useState('');
   const [sendTelegram, setSendTelegram] = useState(true);
   const [broadcasting, setBroadcasting] = useState(false);
   const [broadcastSuccess, setBroadcastSuccess] = useState(false);
@@ -256,10 +262,55 @@ export const AdminView: React.FC<AdminViewProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="bg-amber-500/15 text-amber-300 border border-[#D9B382]/30 font-bold px-3 py-1.5 rounded-xl tabular-nums">
             Moderatsiyada: {pendingDeals.length} ta aksiya
           </span>
+
+          {onClearAllDemoData && (
+            confirmClearAll ? (
+              <div className="flex items-center gap-1.5 bg-rose-600/90 border border-rose-400/50 text-white px-3 py-1.5 rounded-xl">
+                <span className="font-bold">Ishonchingiz komilmi?</span>
+                <button
+                  type="button"
+                  disabled={clearingAll}
+                  onClick={async () => {
+                    setClearingAll(true);
+                    try {
+                      await onClearAllDemoData();
+                    } finally {
+                      setClearingAll(false);
+                      setConfirmClearAll(false);
+                    }
+                  }}
+                  className="px-2 py-0.5 bg-white text-rose-700 font-extrabold rounded-lg cursor-pointer hover:bg-rose-50 disabled:opacity-60"
+                >
+                  {clearingAll ? 'Tozalanmoqda...' : 'Ha'}
+                </button>
+                <button
+                  type="button"
+                  disabled={clearingAll}
+                  onClick={() => setConfirmClearAll(false)}
+                  className="px-2 py-0.5 bg-rose-700/80 text-white font-bold rounded-lg cursor-pointer hover:bg-rose-800"
+                >
+                  Yo'q
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmClearAll(true);
+                  playSound('click');
+                }}
+                className="flex items-center gap-1.5 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-400/30 font-bold px-3 py-1.5 rounded-xl transition-colors cursor-pointer"
+                title="Barcha eski e'lonlar, do'konlar, bandlar va bildirishnomalarni tozalash"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Eski ma'lumotlarni tozalash</span>
+              </button>
+            )
+          )}
         </div>
       </div>
 
@@ -987,7 +1038,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         <span className="font-bold text-xs text-white">ChaqmoqGo | Rasmiy Aksiyalar</span>
                         <CheckCircle2 className="w-3.5 h-3.5 text-sky-400 fill-sky-400 text-[#0e1621]" />
                       </div>
-                      <span className="text-[10px] text-slate-400">@chaqmoqgo_deals • 12,450 obunachi</span>
+                      <span className="text-[10px] text-slate-400">@chaqmoqgo_deals</span>
                     </div>
                   </div>
 
@@ -1051,7 +1102,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 {(stats.totalSavedFoodKg || 0).toLocaleString()} kg
               </h4>
               <span className="text-[10px] text-emerald-700 font-bold mt-1 inline-block">
-                +14.2% o'tgan haftaga nisbatan
+                Tasdiqlangan buyurtmalar asosida
               </span>
             </div>
 
@@ -1077,7 +1128,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 {(stats.totalCouponsClaimed || 0).toLocaleString()} ta
               </h4>
               <span className="text-[10px] text-purple-700 font-bold mt-1 inline-block">
-                87% kupon kassada ishlatilgan
+                Real band qilingan kuponlar
               </span>
             </div>
 

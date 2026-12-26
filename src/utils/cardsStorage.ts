@@ -26,43 +26,14 @@ export {
   sanitizeDigits,
 };
 
-const STORAGE_KEY = 'aksiyago_linked_cards';
+const STORAGE_KEY_PREFIX = 'aksiyago_linked_cards';
 
-// Initial demo cards (masked only — raw 16-digit PAN is never persisted in localStorage)
-const INITIAL_DEMO_CARDS: UserCard[] = [
-  {
-    id: 'card-demo-1',
-    maskedNumber: '8600 •••• •••• 4583',
-    last4: '4583',
-    bin6: '860012',
-    cardHolder: 'NODIRBEK ALIMOV',
-    expiry: '08/28',
-    cardType: 'uzcard',
-    bankName: 'Agrobank',
-    balance: 1450000,
-    isDefault: true,
-    isVerified: true,
-    verificationMode: 'local_validation',
-    token: 'demo_tok_uzcard_4583',
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'card-demo-2',
-    maskedNumber: '9860 •••• •••• 9219',
-    last4: '9219',
-    bin6: '986003',
-    cardHolder: 'NODIRBEK ALIMOV',
-    expiry: '11/28',
-    cardType: 'humo',
-    bankName: 'Kapitalbank',
-    balance: 890000,
-    isDefault: false,
-    isVerified: true,
-    verificationMode: 'local_validation',
-    token: 'demo_tok_humo_9219',
-    createdAt: new Date().toISOString(),
-  },
-];
+const LEGACY_DEMO_CARD_IDS = new Set(['card-demo-1', 'card-demo-2']);
+
+function resolveStorageKey(userKey?: string): string {
+  const clean = (userKey || 'guest').replace(/[^a-zA-Z0-9_-]/g, '') || 'guest';
+  return `${STORAGE_KEY_PREFIX}_${clean}`;
+}
 
 export function sanitizeCardForStorage(card: UserCard): UserCard {
   const { cardNumber: _omit, ...safeCard } = card;
@@ -75,32 +46,38 @@ export function sanitizeCardForStorage(card: UserCard): UserCard {
   };
 }
 
-export function getStoredCards(): UserCard[] {
+export function getStoredCards(userKey = 'guest'): UserCard[] {
+  const storageKey = resolveStorageKey(userKey);
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(storageKey);
     if (!raw) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_DEMO_CARDS));
-      return INITIAL_DEMO_CARDS;
+      return [];
     }
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
       const hadRawPan = parsed.some((c: any) => typeof c?.cardNumber === 'string' && c.cardNumber.length > 0);
-      const sanitized = parsed.map(sanitizeCardForStorage);
-      if (hadRawPan) {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitized));
+      const filtered = parsed.filter((c: any) => !LEGACY_DEMO_CARD_IDS.has(c?.id));
+      const hadDemoCards = filtered.length !== parsed.length;
+      const sanitized = filtered.map(sanitizeCardForStorage);
+      if (sanitized.length > 0 && !sanitized.some((c) => c.isDefault)) {
+        sanitized[0].isDefault = true;
+      }
+      if (hadRawPan || hadDemoCards) {
+        localStorage.setItem(storageKey, JSON.stringify(sanitized));
       }
       return sanitized;
     }
   } catch (err) {
     console.error('Error loading stored cards:', err);
   }
-  return INITIAL_DEMO_CARDS;
+  return [];
 }
 
-export function saveStoredCards(cards: UserCard[]): void {
+export function saveStoredCards(cards: UserCard[], userKey = 'guest'): void {
+  const storageKey = resolveStorageKey(userKey);
   try {
     const sanitized = cards.map(sanitizeCardForStorage);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitized));
+    localStorage.setItem(storageKey, JSON.stringify(sanitized));
   } catch (err) {
     console.error('Error saving cards:', err);
   }

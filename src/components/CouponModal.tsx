@@ -21,6 +21,8 @@ import {
 } from 'lucide-react';
 import { Coupon, Deal, UserProfile, UserCard } from '../types';
 import { playSound } from '../utils/sound';
+import { ProductImage } from './ProductImage';
+import { resolveDealImage } from '../utils/studioImages';
 
 interface CouponModalProps {
   coupon: Coupon | null;
@@ -218,6 +220,14 @@ export const CouponModal: React.FC<CouponModalProps> = ({
       return;
     }
 
+    if (paymentMethod === 'card') {
+      if (!activeSelectedCard) {
+        setFormError("Karta orqali to'lash uchun avval bank kartangizni ulang yoki 'Olganda to'lash' usulini tanlang.");
+        playSound('pop');
+        return;
+      }
+    }
+
     setFormError('');
     setBookingLoading(true);
     try {
@@ -342,10 +352,10 @@ export const CouponModal: React.FC<CouponModalProps> = ({
             </div>
 
             {/* Product thumbnail preview */}
-            <div className="relative rounded-2xl overflow-hidden mb-3 border border-neutral-200 h-36">
-              <img 
-                src={selectedDeal.imageUrl} 
-                alt={selectedDeal.title} 
+            <div className="relative rounded-2xl overflow-hidden mb-3 border border-neutral-200 h-36 bg-neutral-100">
+              <ProductImage
+                src={resolveDealImage(selectedDeal)}
+                alt={selectedDeal.title}
                 className="w-full h-full object-cover"
               />
               <div className="absolute top-2 right-2 bg-amber-600 text-white font-black text-xs px-2.5 py-1 rounded-full shadow-md">
@@ -477,10 +487,10 @@ export const CouponModal: React.FC<CouponModalProps> = ({
                                       {activeSelectedCard.maskedNumber}
                                     </span>
                                   </div>
-                                  <span className="text-[10px] text-amber-800 font-bold block tabular-nums">
+                                  <span className="text-[10px] text-amber-800 font-bold block">
                                     {activeSelectedCard.verificationMode === 'live_gateway'
                                       ? '✓ Bank orqali tasdiqlangan (Payme)'
-                                      : `Sinov hisobi: ${activeSelectedCard.balance.toLocaleString()} so'm`}
+                                      : '✓ Ulangan (onlayn shlyuz ulanishi kutilmoqda)'}
                                   </span>
                                 </div>
                               </div>

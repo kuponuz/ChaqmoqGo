@@ -309,9 +309,9 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
             {/* Delivery & Payment Guarantees */}
             <div className="space-y-2 text-xs text-neutral-600 pt-1">
               <div className="flex items-center gap-2">
-                <Truck className="w-4 h-4 text-amber-600 shrink-0" />
+                <MapPin className="w-4 h-4 text-amber-600 shrink-0" />
                 <span>
-                  <strong className="text-neutral-900">Do'kondan olib ketish (Bepul)</strong> yoki kuryer orqali yetkazib berish
+                  <strong className="text-neutral-900">Do'kondan o'zingiz borib olish (Bepul)</strong> — xaritadan yaqin do'konni toping
                 </span>
               </div>
               <div className="flex items-center gap-2">
@@ -345,7 +345,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                       <span>Savatga qo'shish</span>
                     </span>
                     <span className="text-[11px] text-neutral-300 mt-0.5">
-                      Do'kondan olib ketish yoki kuryer orqali
+                      Bron qilib, yaqin do'kondan olib keting
                     </span>
                   </button>
 

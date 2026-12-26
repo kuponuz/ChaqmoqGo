@@ -38,7 +38,6 @@ import {
 } from 'lucide-react';
 import { CartItem, Deal, PlatformStats, Store as StoreType } from '../types';
 import { CATEGORIES, UZBEKISTAN_REGIONS } from '../data/initialData';
-import { FEATURED_COLLECTIONS } from '../data/catalogData';
 import { ProductImage } from './ProductImage';
 import { ChaqmoqGoogleMap, haversineDistanceKm } from './ChaqmoqGoogleMap';
 import { resolveDealImage } from '../utils/studioImages';
@@ -58,6 +57,7 @@ interface ClientViewProps {
   userLat?: number;
   userLng?: number;
   wishlistIds: string[];
+  wishlistBadgeCount?: number;
   onToggleWishlist: (dealId: string) => void;
   onClaimCoupon: (deal: Deal) => void;
   onOpenChat: (deal: Deal) => void;
@@ -111,6 +111,7 @@ export const ClientView: React.FC<ClientViewProps> = ({
   userLat = 41.3111,
   userLng = 69.2797,
   wishlistIds,
+  wishlistBadgeCount,
   onToggleWishlist,
   onClaimCoupon,
   onOpenChat,
@@ -287,61 +288,7 @@ export const ClientView: React.FC<ClientViewProps> = ({
   const isInlineMapVisible = useGps || showInlineMap;
 
   return (
-    <div className="space-y-6 sm:space-y-8 pb-16">
-      {/* Modern Hero / Uzbekistan Wide Deals Banner */}
-      <section className="relative rounded-3xl sm:rounded-4xl p-5 sm:p-8 lg:p-10 text-white shadow-xl overflow-hidden bg-gradient-to-br from-[#0C0D0E] via-neutral-900 to-stone-950 border border-[#D9B382]/30">
-        <div className="absolute top-0 right-0 -mr-24 -mt-24 w-96 h-96 bg-amber-500/15 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute bottom-0 left-1/4 -mb-24 w-80 h-80 bg-orange-500/10 rounded-full blur-3xl pointer-events-none" />
-
-        <div className="relative z-10 max-w-4xl">
-          <div className="flex items-center gap-2.5 flex-wrap mb-3 sm:mb-4">
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-400">
-              <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-              <span>O'zbekistonning #1 Tezkor Chegirmalar va Band Qilish Platformasi</span>
-            </span>
-          </div>
-
-          <h1 className="text-2xl sm:text-4xl lg:text-5xl font-black tracking-tight text-white leading-tight text-balance">
-            ChaqmoqGo — Qaynoq Chegirmalar, <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-amber-400 to-orange-400">Arzon Narxlar Kafolati!</span>
-          </h1>
-
-          <p className="text-xs sm:text-base text-neutral-300 mt-2.5 sm:mt-3.5 leading-relaxed max-w-2xl font-normal hidden sm:block">
-            O'zingizga yaqin do'konlarning qaynoq chegirmalarini toping. SMS orqali tasdiqlab, mahsulotlarni band qiling — karta orqali onlayn yoki olganda (naqd/karta) to'lang!
-          </p>
-
-          {/* Quick Metrics Bar */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3.5 mt-4 sm:mt-7 pt-4 sm:pt-6 border-t border-white/10 text-xs">
-            <div className="bg-white/5 border border-white/10 rounded-2xl p-2.5 sm:p-3.5 backdrop-blur-md hover:bg-white/10 transition-colors">
-              <span className="text-neutral-400 text-[10px] sm:text-xs font-semibold block">Tejalgan mablag':</span>
-              <span className="text-sm sm:text-xl font-black text-white mt-0.5 block truncate tabular-nums">
-                {(stats.totalMoneySavedUz || 348500000).toLocaleString()} <span className="text-[10px] font-normal text-neutral-400">so'm</span>
-              </span>
-            </div>
-
-            <div className="bg-white/5 border border-white/10 rounded-2xl p-2.5 sm:p-3.5 backdrop-blur-md hover:bg-white/10 transition-colors">
-              <span className="text-neutral-400 text-[10px] sm:text-xs font-semibold block">Muvaffaqiyatli bandlik:</span>
-              <span className="text-sm sm:text-xl font-black text-amber-400 mt-0.5 block tabular-nums">
-                {(stats.totalReservations || 1240).toLocaleString()}+ ta
-              </span>
-            </div>
-
-            <div className="bg-white/5 border border-white/10 rounded-2xl p-2.5 sm:p-3.5 backdrop-blur-md hover:bg-white/10 transition-colors">
-              <span className="text-neutral-400 text-[10px] sm:text-xs font-semibold block">Hududiy qamrov:</span>
-              <span className="text-sm sm:text-xl font-black text-white mt-0.5 block">
-                14 ta viloyat
-              </span>
-            </div>
-
-            <div className="bg-white/5 border border-white/10 rounded-2xl p-2.5 sm:p-3.5 backdrop-blur-md hover:bg-white/10 transition-colors">
-              <span className="text-neutral-400 text-[10px] sm:text-xs font-semibold block">Hamkor do'konlar:</span>
-              <span className="text-sm sm:text-xl font-black text-amber-300 mt-0.5 block tabular-nums">
-                {stores.length}+ ta tasdiqlangan
-              </span>
-            </div>
-          </div>
-        </div>
-      </section>
-
+    <div className="space-y-4 sm:space-y-6 pb-16">
       {/* Search, Location Filter & Category Bar */}
       <div className="bg-white rounded-3xl p-4 sm:p-5 shadow-xs border border-neutral-200 space-y-4">
         <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3">
@@ -448,27 +395,6 @@ export const ClientView: React.FC<ClientViewProps> = ({
                 <span>Barcha Katalog</span>
               </button>
             )}
-
-            {FEATURED_COLLECTIONS.map((fc) => {
-              const isActive = activeCategory === fc.id;
-              return (
-                <button
-                  key={fc.id}
-                  onClick={() => {
-                    handleCategoryChange(fc.id);
-                    playSound('click');
-                  }}
-                  className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer shrink-0 ${
-                    isActive
-                      ? 'bg-amber-500 text-neutral-950 shadow-xs font-black'
-                      : 'bg-amber-50 text-amber-900 border border-amber-200/80 hover:bg-amber-100'
-                  }`}
-                >
-                  <Flame className="w-3.5 h-3.5 text-amber-600" />
-                  <span>{fc.name}</span>
-                </button>
-              );
-            })}
 
             {CATEGORIES.map((cat) => {
               const isActive = activeCategory === cat.id;
@@ -655,12 +581,16 @@ export const ClientView: React.FC<ClientViewProps> = ({
             <Tag className="w-8 h-8" />
           </div>
           <h3 className="text-lg font-black text-neutral-900">
-            {useGps && gpsRadiusKm
+            {deals.length === 0
+              ? "Hozircha e'lonlar qo'shilmagan"
+              : useGps && gpsRadiusKm
               ? `Sizdan ${gpsRadiusKm} km radiusda hozircha aksiya topilmadi`
               : 'Ushbu toifada hozircha aksiya topilmadi'}
           </h3>
           <p className="text-xs text-neutral-500 max-w-md mx-auto">
-            {useGps && gpsRadiusKm ? (
+            {deals.length === 0 ? (
+              "Sayt toza holda ishga tushirishga tayyor. Do'kon kabineti orqali birinchi haqiqiy e'loningizni joylashtirishingiz mumkin."
+            ) : useGps && gpsRadiusKm ? (
               nearestDealDistanceKm !== null ? (
                 <>
                   Eng yaqin aksiya sizdan{' '}
@@ -738,8 +668,6 @@ export const ClientView: React.FC<ClientViewProps> = ({
             const percentClaimed = Math.min(100, Math.round(((deal.claimedCoupons || 0) / totalItemsCount) * 100));
             const imgSrc = resolveDealImage(deal);
             const cartEntry = cartItems.find((it) => it.deal.id === deal.id);
-            const monthlyPayment = Math.max(1000, Math.round(deal.discountPrice / 12));
-            const reviewsCount = (deal.claimedCoupons || 0) * 9 + 14;
 
             return (
               <div
@@ -833,13 +761,6 @@ export const ClientView: React.FC<ClientViewProps> = ({
                       {deal.title}
                     </h3>
 
-                    {/* Rating & Reviews Hint */}
-                    <div className="mt-1 flex items-center gap-1 text-[10px] text-neutral-500 font-medium">
-                      <Star className="w-3 h-3 text-amber-500 fill-amber-500 shrink-0" />
-                      <span className="font-bold text-neutral-800">4.9</span>
-                      <span>({reviewsCount} sharh)</span>
-                    </div>
-
                     {/* Stock Progress Bar */}
                     <div className="mt-1.5 space-y-1">
                       <div className="flex items-center justify-between text-[10px] text-neutral-500 font-medium">
@@ -866,9 +787,6 @@ export const ClientView: React.FC<ClientViewProps> = ({
                         </span>
                         <span className="text-sm sm:text-lg font-black text-neutral-950 block leading-tight tabular-nums">
                           {deal.discountPrice.toLocaleString()} <span className="text-[10px] sm:text-xs font-semibold">so'm</span>
-                        </span>
-                        <span className="inline-block mt-0.5 text-[9px] sm:text-[10px] font-extrabold text-amber-900 bg-amber-100 px-1.5 py-0.5 rounded-md tabular-nums">
-                          Oyiga {monthlyPayment.toLocaleString()} so'mdan
                         </span>
                       </div>
                       <div className="text-right shrink-0">
@@ -1033,9 +951,9 @@ export const ClientView: React.FC<ClientViewProps> = ({
             >
               <Heart className="w-4.5 h-4.5" />
               <span>Sevimlilar</span>
-              {wishlistIds.length > 0 && (
+              {(wishlistBadgeCount ?? wishlistIds.length) > 0 && (
                 <span className="absolute -top-0.5 right-1 bg-rose-600 text-white text-[9px] font-black px-1.5 rounded-full tabular-nums">
-                  {wishlistIds.length}
+                  {wishlistBadgeCount ?? wishlistIds.length}
                 </span>
               )}
             </button>

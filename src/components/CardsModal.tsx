@@ -25,7 +25,6 @@ import {
   validateCardExpiry,
   validateCardInput,
   requiresCvv,
-  saveStoredCards,
 } from '../utils/cardsStorage';
 import { playSound } from '../utils/sound';
 
@@ -111,6 +110,23 @@ export const CardsModal: React.FC<CardsModalProps> = ({
   const [errorMessage, setErrorMessage] = useState('');
   const [successToast, setSuccessToast] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [localFallbackChallenge, setLocalFallbackChallenge] = useState<{
+    code: string;
+    card: Omit<UserCard, 'id' | 'balance' | 'isDefault'>;
+  } | null>(null);
+
+  const handleCloseModal = () => {
+    setCardNumberRaw('');
+    setCardCvv('');
+    setCardExpiry('');
+    setSmsOtp('');
+    setOtpHint(null);
+    setChallengeId('');
+    setLocalFallbackChallenge(null);
+    setErrorMessage('');
+    setConfirmDeleteId(null);
+    onClose();
+  };
 
   // Fetch gateway status & reset form on open
   useEffect(() => {
@@ -141,7 +157,7 @@ export const CardsModal: React.FC<CardsModalProps> = ({
         })
         .catch(() => {});
     }
-  }, [isOpen, cards.length]);
+  }, [isOpen]);
 
   // OTP countdown
   useEffect(() => {
@@ -216,6 +232,11 @@ export const CardsModal: React.FC<CardsModalProps> = ({
         }),
       });
 
+      const contentType = response.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        throw new Error('STATIC_FALLBACK');
+      }
+
       const data = await response.json();
       if (!response.ok || !data.success) {
         setErrorMessage(data.error || "Karta haqiqiyligi tasdiqlanmadi.");
@@ -223,6 +244,7 @@ export const CardsModal: React.FC<CardsModalProps> = ({
         return;
       }
 
+      setLocalFallbackChallenge(null);
       setChallengeId(data.challengeId);
       setVerificationMode(data.mode || 'local_validation');
       setPhoneMasked(data.phoneMasked || null);
@@ -232,8 +254,34 @@ export const CardsModal: React.FC<CardsModalProps> = ({
       setAddStep('otp');
       playSound('click');
     } catch {
-      setErrorMessage("Server bilan bog'lanishda xatolik yuz berdi. Qaytadan urinib ko'ring.");
-      playSound('pop');
+      // Static-host fallback: strictly structural Luhn + BIN + expiry + CVV check (never saves raw PAN/CVV)
+      const fallbackCode = String(Math.floor(1000 + Math.random() * 9000));
+      const masked = `${cardNumberRaw.slice(0, 4)} •••• •••• ${cardNumberRaw.slice(-4)}`;
+      const resolvedBank = clientCheck.binKnown || !cardBank ? clientCheck.bankName : cardBank;
+      setLocalFallbackChallenge({
+        code: fallbackCode,
+        card: {
+          maskedNumber: masked,
+          last4: cardNumberRaw.slice(-4),
+          bin6: cardNumberRaw.slice(0, 6),
+          cardHolder: cardHolder.trim().toUpperCase().slice(0, 64),
+          expiry: cardExpiry.trim(),
+          cardType: clientCheck.cardType || currentType,
+          bankName: resolvedBank,
+          isVerified: true,
+          verificationMode: 'local_validation',
+          token: `loc_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
+          createdAt: new Date().toISOString(),
+        },
+      });
+      setChallengeId('local_fallback');
+      setVerificationMode('local_validation');
+      setPhoneMasked(null);
+      setOtpHint(fallbackCode);
+      setCountdown(60);
+      setSmsOtp('');
+      setAddStep('otp');
+      playSound('click');
     } finally {
       setSubmitting(false);
     }
@@ -252,25 +300,43 @@ export const CardsModal: React.FC<CardsModalProps> = ({
 
     setSubmitting(true);
     try {
-      const response = await fetch('/api/cards/confirm', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          challengeId,
-          code: cleanCode,
-        }),
-      });
+      let verifiedCardPayload: any = null;
+      let resolvedMode: 'live_gateway' | 'local_validation' = verificationMode;
 
-      const data = await response.json();
-      if (!response.ok || !data.success || !data.card) {
-        setErrorMessage(data.error || "Tasdiqlash kodi noto'g'ri!");
-        playSound('pop');
-        return;
+      if (challengeId === 'local_fallback' && localFallbackChallenge) {
+        if (cleanCode !== localFallbackChallenge.code) {
+          setErrorMessage("Tasdiqlash kodi noto'g'ri!");
+          playSound('pop');
+          return;
+        }
+        verifiedCardPayload = {
+          id: `card-${Date.now()}`,
+          ...localFallbackChallenge.card,
+        };
+        resolvedMode = 'local_validation';
+      } else {
+        const response = await fetch('/api/cards/confirm', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            challengeId,
+            code: cleanCode,
+          }),
+        });
+
+        const data = await response.json();
+        if (!response.ok || !data.success || !data.card) {
+          setErrorMessage(data.error || "Tasdiqlash kodi noto'g'ri!");
+          playSound('pop');
+          return;
+        }
+        verifiedCardPayload = data.card;
+        resolvedMode = data.card.verificationMode || verificationMode;
       }
 
       // Check duplicate masked + expiry card
       const alreadyExists = cards.some(
-        (c) => c.maskedNumber === data.card.maskedNumber && c.expiry === data.card.expiry
+        (c) => c.maskedNumber === verifiedCardPayload.maskedNumber && c.expiry === verifiedCardPayload.expiry
       );
       if (alreadyExists) {
         setErrorMessage('Ushbu karta allaqachon ilovaga ulangan!');
@@ -279,25 +345,24 @@ export const CardsModal: React.FC<CardsModalProps> = ({
       }
 
       const newCard: UserCard = {
-        id: data.card.id || `card-${Date.now()}`,
-        maskedNumber: data.card.maskedNumber,
-        last4: data.card.last4,
-        bin6: data.card.bin6,
-        cardHolder: data.card.cardHolder,
-        expiry: data.card.expiry,
-        cardType: data.card.cardType,
-        bankName: data.card.bankName,
-        balance: 1000000,
+        id: verifiedCardPayload.id || `card-${Date.now()}`,
+        maskedNumber: verifiedCardPayload.maskedNumber,
+        last4: verifiedCardPayload.last4,
+        bin6: verifiedCardPayload.bin6,
+        cardHolder: verifiedCardPayload.cardHolder,
+        expiry: verifiedCardPayload.expiry,
+        cardType: verifiedCardPayload.cardType,
+        bankName: verifiedCardPayload.bankName,
+        balance: 0,
         isDefault: cards.length === 0,
         isVerified: true,
-        verificationMode: data.card.verificationMode || verificationMode,
-        token: data.card.token,
-        createdAt: data.card.createdAt || new Date().toISOString(),
+        verificationMode: resolvedMode,
+        token: verifiedCardPayload.token,
+        createdAt: verifiedCardPayload.createdAt || new Date().toISOString(),
       };
 
       const updated = [...cards, newCard];
       onCardsChange(updated);
-      saveStoredCards(updated);
 
       // Wipe sensitive inputs from React state immediately
       setCardNumberRaw('');
@@ -306,6 +371,7 @@ export const CardsModal: React.FC<CardsModalProps> = ({
       setSmsOtp('');
       setOtpHint(null);
       setChallengeId('');
+      setLocalFallbackChallenge(null);
 
       playSound('win');
       setSuccessToast(`«${newCard.bankName}» (${newCard.maskedNumber}) haqiqiyligi tasdiqlandi va ulandi!`);
@@ -313,7 +379,7 @@ export const CardsModal: React.FC<CardsModalProps> = ({
 
       if (selectMode && onSelectCard) {
         onSelectCard(newCard);
-        onClose();
+        handleCloseModal();
       } else {
         setView('list');
         setAddStep('input');
@@ -333,7 +399,6 @@ export const CardsModal: React.FC<CardsModalProps> = ({
       isDefault: c.id === cardId,
     }));
     onCardsChange(updated);
-    saveStoredCards(updated);
     playSound('click');
     setSuccessToast("Asosiy to'lov kartasi o'zgartirildi");
     setTimeout(() => setSuccessToast(''), 2500);
@@ -346,22 +411,9 @@ export const CardsModal: React.FC<CardsModalProps> = ({
       updated[0].isDefault = true;
     }
     onCardsChange(updated);
-    saveStoredCards(updated);
     setConfirmDeleteId(null);
     playSound('pop');
     setSuccessToast('Karta ilovadan muvaffaqiyatli uzildi');
-    setTimeout(() => setSuccessToast(''), 2500);
-  };
-
-  // Top up test balance (only in non-live mode)
-  const handleTopUp = (cardId: string, amount: number) => {
-    const updated = cards.map((c) =>
-      c.id === cardId ? { ...c, balance: c.balance + amount } : c
-    );
-    onCardsChange(updated);
-    saveStoredCards(updated);
-    playSound('win');
-    setSuccessToast(`Sinov balansiga +${amount.toLocaleString()} so'm qo'shildi`);
     setTimeout(() => setSuccessToast(''), 2500);
   };
 
@@ -381,8 +433,14 @@ export const CardsModal: React.FC<CardsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0C0D0E]/80 backdrop-blur-xs p-3 sm:p-4 animate-fadeIn overflow-y-auto">
-      <div className="relative bg-white rounded-3xl max-w-lg w-full p-5 sm:p-7 shadow-2xl border border-neutral-100 overflow-hidden my-6 max-h-[92vh] flex flex-col">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0C0D0E]/80 backdrop-blur-xs p-3 sm:p-4 animate-fadeIn overflow-y-auto"
+      onClick={handleCloseModal}
+    >
+      <div
+        className="relative bg-white rounded-3xl max-w-lg w-full p-5 sm:p-7 shadow-2xl border border-neutral-100 overflow-hidden my-6 max-h-[92vh] flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Top gradient ribbon */}
         <div className="absolute top-0 left-0 right-0 h-2 bg-gradient-to-r from-[#0C0D0E] via-amber-500 to-[#0C0D0E]" />
 
@@ -403,7 +461,7 @@ export const CardsModal: React.FC<CardsModalProps> = ({
           </div>
 
           <button
-            onClick={onClose}
+            onClick={handleCloseModal}
             className="p-1.5 rounded-full text-neutral-400 hover:text-neutral-700 hover:bg-neutral-100 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -577,13 +635,11 @@ export const CardsModal: React.FC<CardsModalProps> = ({
                           {/* Balance & Actions Bar */}
                           <div className="mt-3.5 pt-2.5 border-t border-white/20 flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-1.5 bg-black/25 backdrop-blur-xs px-2.5 py-1 rounded-xl text-[11px]">
-                              <span className="opacity-80">
-                                {isLiveVerified ? 'Holati:' : 'Sinov balansi:'}
-                              </span>
+                              <span className="opacity-80">Holati:</span>
                               <span className="font-black text-amber-300">
                                 {isLiveVerified
                                   ? 'Faol (Payme)'
-                                  : `${card.balance.toLocaleString()} so'm`}
+                                  : 'Ulangan (Luhn)'}
                               </span>
                             </div>
 
@@ -607,16 +663,6 @@ export const CardsModal: React.FC<CardsModalProps> = ({
                                       title="Asosiy to'lov kartasi qilish"
                                     >
                                       Asosiy qilish
-                                    </button>
-                                  )}
-
-                                  {!isLiveVerified && (
-                                    <button
-                                      onClick={() => handleTopUp(card.id, 100000)}
-                                      className="px-2.5 py-1 bg-amber-500/90 hover:bg-amber-500 text-neutral-950 font-bold text-[10px] rounded-lg transition-colors cursor-pointer"
-                                      title="Sinov balansiga +100,000 so'm qo'shish"
-                                    >
-                                      +100k sinov
                                     </button>
                                   )}
 
@@ -876,45 +922,6 @@ export const CardsModal: React.FC<CardsModalProps> = ({
                       required
                     />
                   </div>
-
-                  {/* Valid Luhn test presets (only shown when live gateway is NOT configured) */}
-                  {!gatewayStatus?.liveGatewayConnected && (
-                    <div className="bg-neutral-50 border border-neutral-200/90 rounded-2xl p-2.5 space-y-1.5">
-                      <span className="text-[11px] font-bold text-neutral-700 block">
-                        ⚡ Luhn-tasdiqlangan sinov kartalari (yoki o'z haqiqiy kartangizni kiriting):
-                      </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCardNumberRaw('8600554433221192');
-                            setCardExpiry('09/29');
-                            setCardBank('Uzum Bank');
-                            setCardHolder('AZIZBEK KARIMOV');
-                            setErrorMessage('');
-                            playSound('click');
-                          }}
-                          className="px-2.5 py-1 bg-white border border-neutral-200 hover:border-[#0C0D0E] rounded-lg text-[10px] font-bold text-neutral-800 cursor-pointer"
-                        >
-                          Uzcard 8600 (Uzum Bank)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCardNumberRaw('9860120099887768');
-                            setCardExpiry('10/28');
-                            setCardBank('Milliy Bank (NBU)');
-                            setCardHolder('AZIZBEK KARIMOV');
-                            setErrorMessage('');
-                            playSound('click');
-                          }}
-                          className="px-2.5 py-1 bg-white border border-neutral-200 hover:border-amber-500 rounded-lg text-[10px] font-bold text-neutral-800 cursor-pointer"
-                        >
-                          Humo 9860 (NBU)
-                        </button>
-                      </div>
-                    </div>
-                  )}
 
                   <div className="p-3 bg-amber-50/70 border border-amber-200/80 rounded-2xl flex items-start gap-2.5">
                     <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />

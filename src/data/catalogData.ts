@@ -11,13 +11,7 @@ export interface CatalogCategory {
   subcategories?: CatalogSubCategory[];
 }
 
-// Special Seasonal / Featured Collections
-export const FEATURED_COLLECTIONS: { id: string; name: string; icon: string; badgeColor: string }[] = [
-  { id: 'Arzon narxlar kafolati', name: 'Arzon narxlar kafolati', icon: 'Tag', badgeColor: 'bg-[#0C0D0E]' },
-  { id: 'Trendli kuz', name: 'Trendli kuz', icon: 'Flame', badgeColor: 'bg-amber-500' },
-  { id: 'Kuzgi kolleksiya', name: 'Kuzgi kolleksiya', icon: 'Sparkles', badgeColor: 'bg-orange-500' },
-  { id: 'Maktab chegirmalari', name: 'Maktab chegirmalari', icon: 'BookOpen', badgeColor: 'bg-rose-500' },
-];
+export const FEATURED_COLLECTIONS: { id: string; name: string; icon: string; badgeColor: string }[] = [];
 
 // Complete Marketplace Catalog Categories & Subcategories
 export const FULL_CATALOG: CatalogCategory[] = [

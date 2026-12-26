@@ -89,17 +89,17 @@ export const VendorView: React.FC<VendorViewProps> = ({
   const [description, setDescription] = useState('');
   const [barcode, setBarcode] = useState(() => generateUzBarcode());
   const [category, setCategory] = useState('Kiyim');
-  const [originalPrice, setOriginalPrice] = useState('450000');
-  const [discountPrice, setDiscountPrice] = useState('220000');
-  const [storeName, setStoreName] = useState('Zara & Men Style Toshkent');
-  const [storePhone, setStorePhone] = useState('+998 90 321 45 67');
-  const [storeAddress, setStoreAddress] = useState('Amir Temur shoh ko\'chasi, 42');
+  const [originalPrice, setOriginalPrice] = useState('');
+  const [discountPrice, setDiscountPrice] = useState('');
+  const [storeName, setStoreName] = useState('');
+  const [storePhone, setStorePhone] = useState('');
+  const [storeAddress, setStoreAddress] = useState('');
   const [region, setRegion] = useState('Toshkent shahri');
   const [district, setDistrict] = useState('Yunusobod');
   const [uploadedImage, setUploadedImage] = useState<string>('');
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [totalItems, setTotalItems] = useState('15');
+  const [totalItems, setTotalItems] = useState('1');
 
   // Live Inventory Management ("Tovarlar (Qoldiqlar)")
   const [editingStockId, setEditingStockId] = useState<string | null>(null);
@@ -761,7 +761,7 @@ export const VendorView: React.FC<VendorViewProps> = ({
                       <span>3. Ishlash sxemasi (Qoldiq nazorati):</span>
                     </span>
                     <span className="text-[10px] font-bold text-amber-900 bg-amber-100 px-2 py-0.5 rounded-md">
-                      Topshirish punkti hali yo'q — do'kondan / kuryer
+                      Xaridor do'koningizga kelib oladi (kuryer yo'q)
                     </span>
                   </div>
 

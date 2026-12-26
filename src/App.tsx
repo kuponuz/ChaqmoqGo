@@ -41,14 +41,109 @@ import {
   updateDealVipInFirestore,
   updateDealStockInFirestore,
   updateStoreBannerInFirestore,
+  toggleStoreVerificationInFirestore,
+  saveStoreToFirestore,
   deleteStoreInFirestore,
   deleteDealInFirestore,
   saveUserToFirestore,
+  updateUserWishlistInFirestore,
+  updateUserCartInFirestore,
+  clearAllFirestoreDemoData,
+  fetchNotificationsFromFirestore,
+  saveNotificationToFirestore,
+  fetchStatsFromFirestore,
+  recordReservationStatsInFirestore,
+  fetchUserById,
   fetchAdminPhoneNumbers,
   saveAdminPhoneNumbers,
   MASTER_ADMIN_PHONE,
   MASTER_ADMIN_PHONE_DIGITS
 } from './lib/firestoreService';
+
+const ZERO_STATS: PlatformStats = {
+  totalSavedFoodKg: 0,
+  co2PreventedKg: 0,
+  totalReservations: 0,
+  totalCouponsClaimed: 0,
+  totalMoneySavedUz: 0,
+  totalPlatformRevenueUz: 0,
+  activeDealsCount: 0,
+  totalStoresCount: 0,
+};
+
+function getUserScopeKey(user: UserProfile | null): string {
+  const raw = user?.id || '';
+  return raw.replace(/[^a-zA-Z0-9_-]/g, '') || 'guest';
+}
+
+function normalizePhoneDigits(phone?: string): string {
+  return (phone || '').replace(/\D/g, '');
+}
+
+function readScopedJson<T>(prefix: string, scopeKey: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(`${prefix}_${scopeKey}`);
+    if (raw) return JSON.parse(raw) as T;
+  } catch {
+    // ignore
+  }
+  return fallback;
+}
+
+function writeScopedJson(prefix: string, scopeKey: string, value: unknown): void {
+  try {
+    localStorage.setItem(`${prefix}_${scopeKey}`, JSON.stringify(value));
+  } catch {
+    // ignore
+  }
+}
+
+function readScopedReadNotifs(scopeKey: string): Set<string> {
+  const arr = readScopedJson<string[]>('aksiyago_read_notifs', scopeKey, []);
+  return new Set(Array.isArray(arr) ? arr.filter((x) => typeof x === 'string') : []);
+}
+
+function filterReservationsForUser(list: Reservation[], user: UserProfile | null): Reservation[] {
+  if (!user) return [];
+  const phoneDigits = normalizePhoneDigits(user.phoneNumber);
+  return list.filter((r) => {
+    if (r.userId && r.userId === user.id) return true;
+    const resPhone = normalizePhoneDigits(r.customerPhone);
+    return phoneDigits.length >= 9 && resPhone.length >= 9 && resPhone === phoneDigits;
+  });
+}
+
+function mapReservationToCoupon(r: Reservation): Coupon {
+  const percent =
+    r.originalPrice > 0
+      ? Math.round(((r.originalPrice - r.discountPrice) / r.originalPrice) * 100)
+      : 0;
+  return {
+    id: r.id,
+    code: r.bookingCode,
+    bookingCode: r.bookingCode,
+    dealId: r.dealId,
+    dealTitle: r.dealTitle,
+    storeName: r.storeName,
+    storeAddress: r.storeAddress,
+    storePhone: r.storePhone,
+    region: r.region,
+    district: r.district,
+    originalPrice: r.originalPrice,
+    discountPrice: r.discountPrice,
+    savedMoney: r.savedMoney,
+    discountPercent: percent,
+    paymentMethod: r.paymentMethod,
+    cardDetails: r.cardDetails,
+    userId: r.userId,
+    customerPhone: r.customerPhone,
+    status: r.status === 'completed' || r.status === 'used' ? 'used' : 'active',
+    qrDataUrl: `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=KUPONUZ-${r.bookingCode}`,
+    createdAt: r.reservedAt || r.createdAt,
+    expiresAt: r.expiresAt,
+    ecoPointsAwarded: 25,
+  };
+}
 
 export default function App() {
   // Current user & role state
@@ -62,6 +157,12 @@ export default function App() {
     }
     return null;
   });
+  const userScopeKey = getUserScopeKey(currentUser);
+  const currentUserRef = useRef<UserProfile | null>(currentUser);
+  currentUserRef.current = currentUser;
+  const userScopeKeyRef = useRef<string>(userScopeKey);
+  userScopeKeyRef.current = userScopeKey;
+
   const [adminPhoneNumbers, setAdminPhoneNumbers] = useState<string[]>([MASTER_ADMIN_PHONE]);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [pendingActionAfterAuth, setPendingActionAfterAuth] = useState<(() => void) | null>(null);
@@ -86,40 +187,31 @@ export default function App() {
     lng: 69.2797,
   });
 
-  // Data state
+  // Data state (clean real defaults, zero demo records)
   const [deals, setDeals] = useState<Deal[]>(INITIAL_DEALS);
   const [stores, setStores] = useState<StoreType[]>(INITIAL_STORES);
   const [reservations, setReservations] = useState<Reservation[]>([]);
-  const [stats, setStats] = useState<PlatformStats>({
-    totalSavedFoodKg: 1845.5,
-    co2PreventedKg: 4613.75,
-    totalReservations: 1240,
-    totalCouponsClaimed: 2430,
-    totalMoneySavedUz: 348500000,
-    totalPlatformRevenueUz: 1650000,
-  });
+  const [stats, setStats] = useState<PlatformStats>(ZERO_STATS);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [wishlistIds, setWishlistIds] = useState<string[]>(() => {
-    try {
-      const stored = localStorage.getItem('aksiyago_wishlist');
-      if (stored) return JSON.parse(stored);
-    } catch {
-      // ignore
-    }
-    return ['deal-clothes-1', 'deal-tech-1'];
+    const parsed = readScopedJson<unknown>('aksiyago_wishlist', userScopeKey, []);
+    return Array.isArray(parsed)
+      ? Array.from(new Set(parsed.filter((id): id is string => typeof id === 'string' && id.length > 0)))
+      : [];
+  });
+  const [wishlistAlerts, setWishlistAlerts] = useState<Record<string, boolean>>(() => {
+    const parsed = readScopedJson<unknown>('aksiyago_wishlist_alerts', userScopeKey, {});
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, boolean>)
+      : {};
   });
 
   // Modals state
   const [selectedDealForBooking, setSelectedDealForBooking] = useState<Deal | null>(null);
   const [activeCoupon, setActiveCoupon] = useState<Coupon | null>(null);
   const [userCoupons, setUserCoupons] = useState<Coupon[]>(() => {
-    try {
-      const stored = localStorage.getItem('kuponuz_coupons');
-      if (stored) return JSON.parse(stored);
-    } catch {
-      // ignore
-    }
-    return [];
+    const parsed = readScopedJson<Coupon[]>('kuponuz_coupons', userScopeKey, []);
+    return Array.isArray(parsed) ? parsed : [];
   });
   const [isCouponModalOpen, setIsCouponModalOpen] = useState<boolean>(false);
   const [isCatalogModalOpen, setIsCatalogModalOpen] = useState<boolean>(false);
@@ -129,16 +221,11 @@ export default function App() {
   const [isNotificationsOpen, setIsNotificationsOpen] = useState<boolean>(false);
   const [chatDeal, setChatDeal] = useState<Deal | null>(null);
   const [isChatModalOpen, setIsChatModalOpen] = useState<boolean>(false);
-  const [cards, setCards] = useState<UserCard[]>(() => getStoredCards());
+  const [cards, setCards] = useState<UserCard[]>(() => getStoredCards(userScopeKey));
   const [isCardsModalOpen, setIsCardsModalOpen] = useState<boolean>(false);
   const [cartItems, setCartItems] = useState<CartItem[]>(() => {
-    try {
-      const stored = localStorage.getItem('aksiyago_cart');
-      if (stored) return JSON.parse(stored);
-    } catch {
-      // ignore
-    }
-    return [];
+    const parsed = readScopedJson<CartItem[]>('aksiyago_cart', userScopeKey, []);
+    return Array.isArray(parsed) ? parsed : [];
   });
   const [selectedProductForDetail, setSelectedProductForDetail] = useState<Deal | null>(null);
   const [isCartModalOpen, setIsCartModalOpen] = useState<boolean>(false);
@@ -160,113 +247,120 @@ export default function App() {
 
   // Initial Data Fetching: Firestore + Local API Fallback
   const fetchAllData = async () => {
+    const activeUser = currentUserRef.current;
+    const activeScope = userScopeKeyRef.current;
     try {
       await testFirestoreConnection();
-      // Initialize firestore data check
       await initFirestoreSeed();
 
       // Fetch from Firestore
-      const [firestoreDeals, firestoreStores, firestoreReservations, firestoreAdminPhones] = await Promise.all([
+      const [
+        firestoreDeals,
+        firestoreStores,
+        firestoreReservations,
+        firestoreAdminPhones,
+        firestoreNotifs,
+        firestoreStats,
+      ] = await Promise.all([
         fetchDealsFromFirestore(),
         fetchStoresFromFirestore(),
         fetchReservationsFromFirestore(),
         fetchAdminPhoneNumbers(),
+        fetchNotificationsFromFirestore(),
+        fetchStatsFromFirestore(),
       ]);
 
       if (firestoreAdminPhones && firestoreAdminPhones.length > 0) {
         setAdminPhoneNumbers(firestoreAdminPhones);
       }
 
-      if (firestoreDeals && firestoreDeals.length > 0) {
-        setDeals(firestoreDeals);
-        const unavailableIds = new Set(
-          firestoreDeals
-            .filter((d) => {
-              const tot = d.totalItems || d.totalCoupons || 10;
-              return d.status !== 'active' || (d.claimedCoupons || 0) >= tot;
-            })
-            .map((d) => d.id)
-        );
-        if (unavailableIds.size > 0) {
-          setWishlistIds((prev) => {
-            const next = prev.filter((id) => !unavailableIds.has(id));
-            try {
-              localStorage.setItem('aksiyago_wishlist', JSON.stringify(next));
-            } catch {}
-            return next;
-          });
-          setCartItems((prev) => {
-            const next = prev.filter((it) => !unavailableIds.has(it.deal.id));
-            try {
-              localStorage.setItem('aksiyago_cart', JSON.stringify(next));
-            } catch {}
-            return next;
-          });
-        }
-      }
-      if (firestoreStores && firestoreStores.length > 0) {
-        setStores(firestoreStores);
-      }
-      if (firestoreReservations && firestoreReservations.length > 0) {
-        setReservations(firestoreReservations);
-        // Map reservations to coupons
-        const mappedCoupons: Coupon[] = firestoreReservations.map((r) => ({
-          id: r.id,
-          code: r.bookingCode,
-          bookingCode: r.bookingCode,
-          dealId: r.dealId,
-          dealTitle: r.dealTitle,
-          storeName: r.storeName,
-          storeAddress: r.storeAddress,
-          storePhone: r.storePhone,
-          region: r.region,
-          district: r.district,
-          originalPrice: r.originalPrice,
-          discountPrice: r.discountPrice,
-          savedMoney: r.savedMoney,
-          discountPercent: Math.round(((r.originalPrice - r.discountPrice) / r.originalPrice) * 100),
-          paymentMethod: r.paymentMethod,
-          status: r.status === 'completed' ? 'used' : 'active',
-          qrDataUrl: `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=KUPONUZ-${r.bookingCode}`,
-          createdAt: r.reservedAt,
-          expiresAt: r.expiresAt,
-          ecoPointsAwarded: 25,
-        }));
+      const safeDeals = Array.isArray(firestoreDeals) ? firestoreDeals : [];
+      setDeals(safeDeals);
 
-        // Merge with local coupons
-        const localSaved = (() => {
-          try {
-            const raw = localStorage.getItem('kuponuz_coupons');
-            return raw ? JSON.parse(raw) : [];
-          } catch {
-            return [];
-          }
-        })();
-        const mergedCoupons = [...mappedCoupons];
-        localSaved.forEach((lc: Coupon) => {
-          if (!mergedCoupons.some((m) => m.bookingCode === lc.bookingCode || m.id === lc.id)) {
-            mergedCoupons.push(lc);
-          }
+      const unavailableIds = new Set(
+        safeDeals
+          .filter((d) => {
+            const tot = d.totalItems || d.totalCoupons || 10;
+            return d.status !== 'active' || (d.claimedCoupons || 0) >= tot;
+          })
+          .map((d) => d.id)
+      );
+      if (safeDeals.length === 0) {
+        setWishlistIds([]);
+        setCartItems([]);
+        writeScopedJson('aksiyago_wishlist', activeScope, []);
+        writeScopedJson('aksiyago_cart', activeScope, []);
+      } else if (unavailableIds.size > 0) {
+        setWishlistIds((prev) => {
+          const next = prev.filter((id) => !unavailableIds.has(id));
+          writeScopedJson('aksiyago_wishlist', activeScope, next);
+          return next;
         });
-        setUserCoupons(mergedCoupons);
-        try {
-          localStorage.setItem('kuponuz_coupons', JSON.stringify(mergedCoupons));
-        } catch {}
+        setCartItems((prev) => {
+          const next = prev.filter((it) => !unavailableIds.has(it.deal.id));
+          writeScopedJson('aksiyago_cart', activeScope, next);
+          return next;
+        });
       }
 
-      // Also fetch stats & notifications from server API
+      const safeStores = Array.isArray(firestoreStores) ? firestoreStores : [];
+      setStores(safeStores);
+
+      const safeReservations = Array.isArray(firestoreReservations) ? firestoreReservations : [];
+      setReservations(safeReservations);
+
+      // Strictly show ONLY this user's own reservations/coupons
+      const localSaved = readScopedJson<Coupon[]>('kuponuz_coupons', activeScope, []);
+      const ownRemote = filterReservationsForUser(safeReservations, activeUser).map(mapReservationToCoupon);
+      const mergedCoupons = [...ownRemote];
+      (Array.isArray(localSaved) ? localSaved : []).forEach((lc: Coupon) => {
+        if (!mergedCoupons.some((m) => m.bookingCode === lc.bookingCode || m.id === lc.id)) {
+          mergedCoupons.push(lc);
+        }
+      });
+      setUserCoupons(mergedCoupons);
+      writeScopedJson('kuponuz_coupons', activeScope, mergedCoupons);
+
+      // Build real live stats from Firestore + current live counts
+      const liveActiveDealsCount = safeDeals.filter((d) => {
+        const tot = d.totalItems || d.totalCoupons || 10;
+        return d.status === 'active' && (d.claimedCoupons || 0) < tot;
+      }).length;
+      const mergedStats: PlatformStats = {
+        ...ZERO_STATS,
+        ...(firestoreStats || {}),
+        activeDealsCount: liveActiveDealsCount,
+        totalStoresCount: safeStores.length,
+        totalReservations: Math.max(firestoreStats?.totalReservations || 0, safeReservations.length),
+      };
+      setStats(mergedStats);
+
+      // Merge notifications from Firestore (primary) + server API (optional)
+      const readIds = readScopedReadNotifs(activeScope);
+      let combinedNotifs: AppNotification[] = Array.isArray(firestoreNotifs) ? [...firestoreNotifs] : [];
       try {
-        const [statsRes, notifRes] = await Promise.all([
-          fetch('/api/stats'),
-          fetch('/api/notifications'),
-        ]);
-        if (statsRes.ok) setStats(await statsRes.json());
-        if (notifRes.ok) setNotifications(await notifRes.json());
+        const notifRes = await fetch('/api/notifications');
+        if (notifRes.ok) {
+          const remoteNotifs: AppNotification[] = await notifRes.json();
+          if (Array.isArray(remoteNotifs)) {
+            remoteNotifs.forEach((rn) => {
+              if (!combinedNotifs.some((n) => n.id === rn.id)) {
+                combinedNotifs.push(rn);
+              }
+            });
+          }
+        }
       } catch {
-        // Safe ignore
+        // Safe ignore on static hosts
       }
+      setNotifications(
+        combinedNotifs.map((n) => ({
+          ...n,
+          read: Boolean(readIds.has(n.id)),
+        }))
+      );
     } catch (err) {
-      console.error('Ma\'lumotlarni yuklashda xatolik:', err);
+      console.error("Ma'lumotlarni yuklashda xatolik:", err);
     }
   };
 
@@ -406,34 +500,75 @@ export default function App() {
     playSound('click');
   };
 
-  // Wishlist toggle
+  // Wishlist toggle, alerts & clear (strictly scoped per user + Firestore sync)
+  const persistWishlist = (nextIds: string[], nextAlerts: Record<string, boolean>) => {
+    const cleanIds = Array.from(new Set(nextIds));
+    const scope = userScopeKeyRef.current;
+    setWishlistIds(cleanIds);
+    setWishlistAlerts(nextAlerts);
+    writeScopedJson('aksiyago_wishlist', scope, cleanIds);
+    writeScopedJson('aksiyago_wishlist_alerts', scope, nextAlerts);
+    if (currentUserRef.current?.id) {
+      updateUserWishlistInFirestore(currentUserRef.current.id, cleanIds, nextAlerts).catch(() => {});
+    }
+  };
+
   const handleToggleWishlist = (dealId: string) => {
     const exists = wishlistIds.includes(dealId);
     playSound(exists ? 'pop' : 'claim');
-    const next = exists ? wishlistIds.filter((id) => id !== dealId) : [...wishlistIds, dealId];
-    setWishlistIds(next);
-    try {
-      localStorage.setItem('aksiyago_wishlist', JSON.stringify(next));
-    } catch {}
+    const nextIds = exists ? wishlistIds.filter((id) => id !== dealId) : [...wishlistIds, dealId];
+    const nextAlerts = { ...wishlistAlerts };
+    if (exists) {
+      delete nextAlerts[dealId];
+    } else if (nextAlerts[dealId] === undefined) {
+      nextAlerts[dealId] = true;
+    }
+    persistWishlist(nextIds, nextAlerts);
     const deal = deals.find((d) => d.id === dealId);
-    const title = deal?.title ? `«${deal.title.slice(0, 28)}...»` : 'Mahsulot';
+    const rawTitle = deal?.title || '';
+    const title = rawTitle
+      ? `«${rawTitle.length > 32 ? `${rawTitle.slice(0, 32)}...` : rawTitle}»`
+      : 'Mahsulot';
     showToast(exists ? `${title} sevimlilardan chiqarildi` : `${title} sevimlilarga qo'shildi!`);
   };
 
-  // Cart handlers
+  const handleToggleWishlistAlert = (dealId: string) => {
+    const currentVal = wishlistAlerts[dealId] ?? true;
+    const nextVal = !currentVal;
+    const nextAlerts = { ...wishlistAlerts, [dealId]: nextVal };
+    persistWishlist(wishlistIds, nextAlerts);
+    showToast(nextVal ? "Narx o'zgarishi bo'yicha xabar yoqildi." : "Narx o'zgarishi xabari o'chirildi.");
+  };
+
+  const handleClearWishlist = () => {
+    playSound('pop');
+    persistWishlist([], {});
+    showToast("Sevimlilar ro'yxati tozalandi.");
+  };
+
+  // Cart handlers (strictly scoped per user + Firestore sync)
   const persistCart = (next: CartItem[]) => {
+    const scope = userScopeKeyRef.current;
     setCartItems(next);
-    try {
-      localStorage.setItem('aksiyago_cart', JSON.stringify(next));
-    } catch {}
+    writeScopedJson('aksiyago_cart', scope, next);
+    if (currentUserRef.current?.id) {
+      updateUserCartInFirestore(
+        currentUserRef.current.id,
+        next.map((it) => ({
+          dealId: it.deal.id,
+          quantity: it.quantity,
+          selectedVariant: it.selectedVariant,
+          selected: it.selected,
+        }))
+      ).catch(() => {});
+    }
   };
 
   const removeDealsFromWishlistAndModals = (removedIds: Set<string>) => {
+    const scope = userScopeKeyRef.current;
     setWishlistIds((prev) => {
       const next = prev.filter((id) => !removedIds.has(id));
-      try {
-        localStorage.setItem('aksiyago_wishlist', JSON.stringify(next));
-      } catch {}
+      writeScopedJson('aksiyago_wishlist', scope, next);
       return next;
     });
     setSelectedProductForDetail((prev) => (prev && removedIds.has(prev.id) ? null : prev));
@@ -520,7 +655,7 @@ export default function App() {
     const generatedCodes: string[] = [];
     const newReservations: Reservation[] = [];
     const newCoupons: Coupon[] = [];
-    let totalPaid = 0;
+    const activeScope = userScopeKeyRef.current;
 
     for (const item of selectedItems) {
       const { deal, quantity } = item;
@@ -530,7 +665,6 @@ export default function App() {
       const origSum = deal.originalPrice * quantity;
       const discSum = deal.discountPrice * quantity;
       const savedSum = Math.max(0, origSum - discSum);
-      totalPaid += discSum;
 
       const newReservation: Reservation = {
         id: reservationId,
@@ -554,53 +688,28 @@ export default function App() {
         customerLastName: recipientMeta?.lastName,
         customerName,
         customerPhone,
+        userId: currentUserRef.current?.id,
         status: 'reserved',
         reservedAt: new Date().toISOString(),
         expiresAt: expiresDate,
       };
 
       await saveReservationToFirestore(newReservation, quantity);
+      recordReservationStatsInFirestore(savedSum, (deal.savedFoodKg || 0) * quantity, quantity).catch(() => {});
       generatedCodes.push(bookingCode);
       newReservations.push(newReservation);
-
-      newCoupons.push({
-        id: reservationId,
-        code: bookingCode,
-        bookingCode,
-        dealId: deal.id,
-        dealTitle: newReservation.dealTitle,
-        storeName: deal.storeName,
-        storeAddress: newReservation.storeAddress,
-        storePhone: deal.storePhone,
-        region: deal.region,
-        district: deal.district,
-        originalPrice: origSum,
-        discountPrice: discSum,
-        savedMoney: savedSum,
-        discountPercent: deal.discountPercent,
-        paymentMethod,
-        cardDetails,
-        status: 'active',
-        qrDataUrl: `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=KUPONUZ-${bookingCode}`,
-        createdAt: newReservation.reservedAt,
-        expiresAt: expiresDate,
-        ecoPointsAwarded: 25 * quantity,
-      });
+      newCoupons.push(mapReservationToCoupon(newReservation));
     }
 
     setReservations((prev) => {
       const next = [...newReservations, ...prev];
-      try {
-        localStorage.setItem('kuponuz_reservations', JSON.stringify(next));
-      } catch {}
+      writeScopedJson('kuponuz_reservations', activeScope, next);
       return next;
     });
 
     setUserCoupons((prev) => {
       const next = [...newCoupons, ...prev];
-      try {
-        localStorage.setItem('kuponuz_coupons', JSON.stringify(next));
-      } catch {}
+      writeScopedJson('kuponuz_coupons', activeScope, next);
       return next;
     });
 
@@ -630,19 +739,6 @@ export default function App() {
       })
     );
 
-    if (paymentMethod === 'card' && cardDetails) {
-      setCards((prevCards) => {
-        const updated = prevCards.map((c) => {
-          if (c.maskedNumber === cardDetails.maskedNumber) {
-            return { ...c, balance: Math.max(0, c.balance - totalPaid) };
-          }
-          return c;
-        });
-        saveStoredCards(updated);
-        return updated;
-      });
-    }
-
     const purchasedIds = new Set(selectedItems.map((it) => it.deal.id));
     persistCart(cartItems.filter((it) => !purchasedIds.has(it.deal.id) && !soldOutIds.has(it.deal.id)));
     showToast(
@@ -668,15 +764,86 @@ export default function App() {
       ...user,
       role: isAdmin ? 'admin' : user.role
     };
+    const nextScope = getUserScopeKey(finalUser);
 
     setCurrentUser(finalUser);
+    currentUserRef.current = finalUser;
+    userScopeKeyRef.current = nextScope;
+
+    // Immediately switch all private UI states to ONLY this user's scoped data
+    const localWishlistRaw = readScopedJson<unknown>('aksiyago_wishlist', nextScope, []);
+    const localWishlist = Array.isArray(localWishlistRaw)
+      ? Array.from(new Set(localWishlistRaw.filter((id): id is string => typeof id === 'string' && id.length > 0)))
+      : [];
+    const localAlertsRaw = readScopedJson<unknown>('aksiyago_wishlist_alerts', nextScope, {});
+    const localAlerts =
+      localAlertsRaw && typeof localAlertsRaw === 'object' && !Array.isArray(localAlertsRaw)
+        ? (localAlertsRaw as Record<string, boolean>)
+        : {};
+    const localCartRaw = readScopedJson<CartItem[]>('aksiyago_cart', nextScope, []);
+    const localCart = Array.isArray(localCartRaw) ? localCartRaw : [];
+    const localCouponsRaw = readScopedJson<Coupon[]>('kuponuz_coupons', nextScope, []);
+    const localCoupons = Array.isArray(localCouponsRaw) ? localCouponsRaw : [];
+
+    setWishlistIds(localWishlist);
+    setWishlistAlerts(localAlerts);
+    setCartItems(localCart);
+    setCards(getStoredCards(nextScope));
+
+    const ownRemoteCoupons = filterReservationsForUser(reservations, finalUser).map(mapReservationToCoupon);
+    const mergedCoupons = [...ownRemoteCoupons];
+    localCoupons.forEach((lc) => {
+      if (!mergedCoupons.some((m) => m.bookingCode === lc.bookingCode || m.id === lc.id)) {
+        mergedCoupons.push(lc);
+      }
+    });
+    setUserCoupons(mergedCoupons);
+    writeScopedJson('kuponuz_coupons', nextScope, mergedCoupons);
+
+    const nextReadNotifs = readScopedReadNotifs(nextScope);
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: nextReadNotifs.has(n.id) })));
+
     try {
       localStorage.setItem('kuponuz_user', JSON.stringify(finalUser));
       await saveUserToFirestore(finalUser);
+
+      // Merge remote wishlist & cart strictly from this user's own document
+      const remoteUser = await fetchUserById(finalUser.id);
+      if (remoteUser) {
+        const remoteIds = Array.isArray(remoteUser.wishlistIds) ? remoteUser.wishlistIds : [];
+        const mergedIds = Array.from(new Set([...localWishlist, ...remoteIds]));
+        const mergedAlerts = { ...(remoteUser.wishlistAlerts || {}), ...localAlerts };
+        setWishlistIds(mergedIds);
+        setWishlistAlerts(mergedAlerts);
+        writeScopedJson('aksiyago_wishlist', nextScope, mergedIds);
+        writeScopedJson('aksiyago_wishlist_alerts', nextScope, mergedAlerts);
+        await updateUserWishlistInFirestore(finalUser.id, mergedIds, mergedAlerts);
+
+        if (Array.isArray(remoteUser.cartItems) && remoteUser.cartItems.length > 0) {
+          const nextCart = [...localCart];
+          remoteUser.cartItems.forEach((rc) => {
+            if (nextCart.some((it) => it.deal.id === rc.dealId)) return;
+            const liveDeal = deals.find((d) => d.id === rc.dealId);
+            if (!liveDeal) return;
+            const total = liveDeal.totalItems || liveDeal.totalCoupons || 10;
+            if (liveDeal.status !== 'active' || (liveDeal.claimedCoupons || 0) >= total) return;
+            nextCart.push({
+              deal: liveDeal,
+              quantity: Math.max(1, rc.quantity || 1),
+              selectedVariant: rc.selectedVariant,
+              selected: rc.selected !== false,
+            });
+          });
+          setCartItems(nextCart);
+          writeScopedJson('aksiyago_cart', nextScope, nextCart);
+        }
+      }
     } catch (err) {
       console.warn('Could not save user profile', err);
     }
+
     setIsAuthModalOpen(false);
+    fetchAllData();
 
     if (isAdmin) {
       setCurrentRole('admin');
@@ -701,7 +868,26 @@ export default function App() {
       // ignore
     }
     setCurrentUser(null);
+    currentUserRef.current = null;
+    userScopeKeyRef.current = 'guest';
     setCurrentRole('buyer');
+
+    // Immediately reset all user-private states to clean guest scope
+    const guestWishlist = readScopedJson<string[]>('aksiyago_wishlist', 'guest', []);
+    const guestAlerts = readScopedJson<Record<string, boolean>>('aksiyago_wishlist_alerts', 'guest', {});
+    const guestCart = readScopedJson<CartItem[]>('aksiyago_cart', 'guest', []);
+    const guestCoupons = readScopedJson<Coupon[]>('kuponuz_coupons', 'guest', []);
+    const guestReadNotifs = readScopedReadNotifs('guest');
+
+    setWishlistIds(Array.isArray(guestWishlist) ? guestWishlist : []);
+    setWishlistAlerts(guestAlerts && typeof guestAlerts === 'object' ? guestAlerts : {});
+    setCartItems(Array.isArray(guestCart) ? guestCart : []);
+    setCards(getStoredCards('guest'));
+    setUserCoupons(Array.isArray(guestCoupons) ? guestCoupons : []);
+    setActiveCoupon(null);
+    setSelectedDealForBooking(null);
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: guestReadNotifs.has(n.id) })));
+
     playSound('pop');
     showToast("Akkauntdan muvaffaqiyatli chiqildi.");
   };
@@ -794,6 +980,8 @@ export default function App() {
       const reservationId = `res-${Date.now()}`;
       const expiresDate = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 
+      const activeScope = userScopeKeyRef.current;
+
       const newReservation: Reservation = {
         id: reservationId,
         bookingCode,
@@ -816,6 +1004,7 @@ export default function App() {
         customerLastName: recipientMeta?.lastName,
         customerName,
         customerPhone,
+        userId: currentUserRef.current?.id,
         status: 'reserved',
         reservedAt: new Date().toISOString(),
         expiresAt: expiresDate,
@@ -823,47 +1012,22 @@ export default function App() {
 
       // Save to Firestore
       await saveReservationToFirestore(newReservation, 1);
+      recordReservationStatsInFirestore(deal.savedMoney, deal.savedFoodKg || 0, 1).catch(() => {});
 
       // Create local Coupon representation
-      const newCoupon: Coupon = {
-        id: reservationId,
-        code: bookingCode,
-        bookingCode,
-        dealId: deal.id,
-        dealTitle: deal.title,
-        storeName: deal.storeName,
-        storeAddress: deal.storeAddress,
-        storePhone: deal.storePhone,
-        region: deal.region,
-        district: deal.district,
-        originalPrice: deal.originalPrice,
-        discountPrice: deal.discountPrice,
-        savedMoney: deal.savedMoney,
-        discountPercent: deal.discountPercent,
-        paymentMethod,
-        cardDetails,
-        status: 'active',
-        qrDataUrl: `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=KUPONUZ-${bookingCode}`,
-        createdAt: newReservation.reservedAt,
-        expiresAt: expiresDate,
-        ecoPointsAwarded: 25,
-      };
+      const newCoupon = mapReservationToCoupon(newReservation);
 
       // Update states: switch from booking form to generated ticket view
       setSelectedDealForBooking(null);
       setActiveCoupon(newCoupon);
       setUserCoupons((prev) => {
         const next = [newCoupon, ...prev];
-        try {
-          localStorage.setItem('kuponuz_coupons', JSON.stringify(next));
-        } catch {}
+        writeScopedJson('kuponuz_coupons', activeScope, next);
         return next;
       });
       setReservations((prev) => {
         const next = [newReservation, ...prev];
-        try {
-          localStorage.setItem('kuponuz_reservations', JSON.stringify(next));
-        } catch {}
+        writeScopedJson('kuponuz_reservations', activeScope, next);
         return next;
       });
 
@@ -888,26 +1052,13 @@ export default function App() {
         ? " Omborda 0 ta qolgani uchun 'Sotuvda yo'q' sifatida vitrinadan avtomatik yashirildi!"
         : '';
 
-      // If paid by card, deduct from card balance
       if (paymentMethod === 'card' && cardDetails) {
-        setCards((prevCards) => {
-          const updated = prevCards.map((c) => {
-            if (c.maskedNumber === cardDetails.maskedNumber) {
-              const newBalance = Math.max(0, c.balance - (deal.discountPrice || 0));
-              return { ...c, balance: newBalance };
-            }
-            return c;
-          });
-          saveStoredCards(updated);
-          return updated;
-        });
-
         showToast(
-          `«${deal.title}» muvaffaqiyatli band qilindi va ${cardDetails.bankName || 'karta'} (${cardDetails.cardType.toUpperCase()} ${cardDetails.maskedNumber}) orqali onlayn to'landi! Kod: ${bookingCode}.${soldOutNote}`
+          `«${deal.title}» band qilindi (${cardDetails.bankName || 'karta'} ${cardDetails.maskedNumber}). Kod: ${bookingCode}.${soldOutNote}`
         );
       } else {
         showToast(
-          `«${deal.title}» muvaffaqiyatli band qilindi! To'lov olganda (naqd yoki karta) amalga oshiriladi. Kod: ${bookingCode}.${soldOutNote}`
+          `«${deal.title}» muvaffaqiyatli band qilindi! To'lov do'kondan olib ketayotganda amalga oshiriladi. Kod: ${bookingCode}.${soldOutNote}`
         );
       }
     } catch (err) {
@@ -970,28 +1121,66 @@ export default function App() {
     playSound('click');
   };
 
-  // New Deal created by Vendor
+  // New Deal created by Vendor (auto-registers real partner store in Firestore)
   const handleDealCreated = async (newDeal: Deal) => {
     setDeals((prev) => [newDeal, ...prev.filter((d) => d.id !== newDeal.id)]);
     await saveDealToFirestore(newDeal);
+
+    if (newDeal.storeName && newDeal.storeName.trim() && newDeal.storePhone && newDeal.storePhone.trim()) {
+      const storeExists = stores.some(
+        (s) =>
+          (newDeal.storeId && s.id === newDeal.storeId) ||
+          s.name.trim().toLowerCase() === newDeal.storeName.trim().toLowerCase()
+      );
+      if (!storeExists) {
+        const cleanStoreId =
+          (newDeal.storeId || `store-${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '') || `store-${Date.now()}`;
+        const newStore: StoreType = {
+          id: cleanStoreId,
+          name: newDeal.storeName.trim(),
+          category: newDeal.category,
+          phone: newDeal.storePhone.trim(),
+          region: newDeal.region,
+          district: newDeal.district || newDeal.region,
+          address: newDeal.storeAddress || '',
+          lat: newDeal.lat || 41.3111,
+          lng: newDeal.lng || 69.2797,
+          isVerified: false,
+          logoUrl: newDeal.imageUrl || '',
+          rating: 0,
+          reviewsCount: 0,
+          hasVip: Boolean(newDeal.isVipTop),
+          hasBanner: false,
+          sellerType: newDeal.sellerType,
+        };
+        setStores((prev) => [newStore, ...prev]);
+        await saveStoreToFirestore(newStore);
+      }
+    }
+
     showToast(`«${newDeal.title}» e'loni Super Admin tekshiruviga yuborildi! Tasdiqlangach saytda ko'rinadi.`);
   };
 
   // Vendor Service Purchased
   const handleServicePurchased = async (details: any, maybeDealId?: string) => {
     try {
+      const targetDealId = typeof details === 'string' ? maybeDealId : details?.dealId;
+      const targetDeal = deals.find((d) => d.id === targetDealId) || deals[0];
+      const targetStore =
+        stores.find((s) => s.id === targetDeal?.storeId || s.name === targetDeal?.storeName) || stores[0];
+
       const payload = typeof details === 'string'
         ? {
             serviceType: details,
-            dealId: maybeDealId,
-            storeId: 'store-1',
-            storeName: 'Zara & Men Style Toshkent',
+            dealId: targetDealId,
+            storeId: targetStore?.id || '',
+            storeName: targetStore?.name || currentUser?.nickname || '',
             paymentMethod: 'click',
           }
         : {
             ...details,
-            storeId: 'store-1',
-            storeName: 'Zara & Men Style Toshkent',
+            storeId: targetStore?.id || details?.storeId || '',
+            storeName: targetStore?.name || details?.storeName || currentUser?.nickname || '',
           };
 
       const res = await fetch('/api/monetization/order', {
@@ -1001,7 +1190,7 @@ export default function App() {
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        throw new Error(data.error || 'To\'lov jarayonida xatolik yuz berdi');
+        throw new Error(data.error || "To'lov jarayonida xatolik yuz berdi");
       }
 
       // Update deals state immediately and persist to Firestore
@@ -1016,11 +1205,11 @@ export default function App() {
       }
 
       // Update stores banner immediately and persist to Firestore
-      if (payload.serviceType === 'home_banner') {
+      if (payload.serviceType === 'home_banner' && targetStore?.id) {
         setStores((prev) =>
-          prev.map((s) => (s.id === 'store-1' || s.name === 'Zara & Men Style Toshkent' ? { ...s, hasBanner: true } : s))
+          prev.map((s) => (s.id === targetStore.id ? { ...s, hasBanner: true } : s))
         );
-        await updateStoreBannerInFirestore('store-1', true);
+        await updateStoreBannerInFirestore(targetStore.id, true);
       }
 
       fetchAllData();
@@ -1063,16 +1252,24 @@ export default function App() {
     }
   };
 
-  // Super Admin: Toggle Store Verification
+  // Super Admin: Toggle Store Verification (persisted in Firestore)
   const handleToggleVerifyStore = async (storeId: string) => {
+    const target = stores.find((s) => s.id === storeId);
+    const nextVerified = !target?.isVerified;
     try {
-      await fetch(`/api/stores/${storeId}/verify`, { method: 'POST' });
+      await fetch(`/api/stores/${storeId}/verify`, { method: 'POST' }).catch(() => {});
+      await toggleStoreVerificationInFirestore(storeId, nextVerified);
       setStores((prev) =>
-        prev.map((s) => (s.id === storeId ? { ...s, isVerified: !s.isVerified } : s))
+        prev.map((s) => (s.id === storeId ? { ...s, isVerified: nextVerified } : s))
       );
       playSound('click');
+      showToast(
+        nextVerified
+          ? `«${target?.name || "Do'kon"}» rasmiy tasdiqlandi!`
+          : `«${target?.name || "Do'kon"}» tasdiqlash belgisi olib tashlandi.`
+      );
     } catch (err) {
-      console.error('Do\'konni verifikatsiya qilishda xatolik:', err);
+      console.error("Do'konni verifikatsiya qilishda xatolik:", err);
     }
   };
 
@@ -1154,19 +1351,80 @@ export default function App() {
     }
   };
 
-  // Super Admin: Broadcast Push & Telegram
+  // Super Admin: Broadcast Push & Telegram (persisted to Firestore for all users)
   const handleBroadcastPush = async (title: string, message: string, sendTelegram: boolean) => {
     try {
+      const notif: AppNotification = {
+        id: `notif-${Date.now()}`,
+        title: title.trim(),
+        message: message.trim(),
+        type: sendTelegram ? 'telegram_post' : 'system',
+        timestamp: new Date().toLocaleTimeString('uz-UZ', { hour: '2-digit', minute: '2-digit' }),
+        read: false,
+      };
+      await saveNotificationToFirestore(notif);
       await fetch('/api/admin/broadcast', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title, message, sendTelegram }),
-      });
-      showToast(`Ommaviy xabar jo'natildi! Telegram: ${sendTelegram ? 'Faol' : 'O\'chirilgan'}`);
-      fetchAllData();
+      }).catch(() => {});
+      setNotifications((prev) => [notif, ...prev.filter((n) => n.id !== notif.id)]);
+      showToast(`Ommaviy xabar barcha foydalanuvchilarga yuborildi! Telegram: ${sendTelegram ? 'Faol' : "O'chirilgan"}`);
     } catch (err) {
-      console.error('Ommaviy xabar jo\'natishda xatolik:', err);
+      console.error("Ommaviy xabar jo'natishda xatolik:", err);
+      showToast("Xabarni yuborishda xatolik yuz berdi.");
     }
+  };
+
+  // Super Admin: Clear all existing demo/test data from server & Firestore
+  const handleClearAllDemoData = async () => {
+    try {
+      await fetch('/api/admin/clear-all-data', { method: 'POST' }).catch(() => {});
+      const summary = await clearAllFirestoreDemoData();
+
+      setDeals([]);
+      setStores([]);
+      setReservations([]);
+      setNotifications([]);
+      setUserCoupons([]);
+      setCartItems([]);
+      setWishlistIds([]);
+      setWishlistAlerts({});
+      setStats(ZERO_STATS);
+
+      const scope = userScopeKeyRef.current;
+      writeScopedJson('kuponuz_coupons', scope, []);
+      writeScopedJson('kuponuz_reservations', scope, []);
+      writeScopedJson('aksiyago_cart', scope, []);
+      writeScopedJson('aksiyago_wishlist', scope, []);
+      writeScopedJson('aksiyago_wishlist_alerts', scope, {});
+      writeScopedJson('aksiyago_read_notifs', scope, []);
+
+      playSound('pop');
+      if (summary.blockedCollections.length > 0) {
+        showToast(
+          `E'lonlar (${summary.deletedDeals}) va do'konlar (${summary.deletedStores}) tozalandi. Xavfsizlik qoidasi sababli eski ${summary.blockedCollections.join(', ')} yozuvlarini Firebase Console dan o'chirish kerak.`
+        );
+      } else {
+        showToast(
+          `Barcha eski ma'lumotlar tozalandi: ${summary.deletedDeals} e'lon, ${summary.deletedStores} do'kon, ${summary.deletedReservations} band, ${summary.deletedNotifications} xabar.`
+        );
+      }
+    } catch (err) {
+      console.error("Ma'lumotlarni tozalashda xatolik:", err);
+      showToast("Ma'lumotlarni tozalashda xatolik yuz berdi.");
+    }
+  };
+
+  // Mark all current notifications as read immediately so bell badge clears
+  const handleOpenNotifications = () => {
+    const scope = userScopeKeyRef.current;
+    const readIds = readScopedReadNotifs(scope);
+    notifications.forEach((n) => readIds.add(n.id));
+    writeScopedJson('aksiyago_read_notifs', scope, Array.from(readIds));
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    setIsNotificationsOpen(true);
+    playSound('click');
   };
 
   const inStockActiveDeals = deals.filter((d) => {
@@ -1205,7 +1463,7 @@ export default function App() {
         onDistrictChange={handleDistrictChange}
         useGps={useGps}
         onToggleGps={handleToggleGps}
-        wishlistCount={wishlistIds.length}
+        wishlistCount={wishlistDeals.length}
         couponsCount={userCoupons.length}
         cartCount={cartTotalCount}
         unreadNotifsCount={notifications.filter((n) => !n.read).length}
@@ -1236,10 +1494,7 @@ export default function App() {
           setIsCardsModalOpen(true);
           playSound('click');
         }}
-        onOpenNotifs={() => {
-          setIsNotificationsOpen(true);
-          playSound('click');
-        }}
+        onOpenNotifs={handleOpenNotifications}
         onOpenCatalog={() => {
           setIsCatalogModalOpen(true);
           playSound('click');
@@ -1268,6 +1523,7 @@ export default function App() {
             userLat={userCoords.lat}
             userLng={userCoords.lng}
             wishlistIds={wishlistIds}
+            wishlistBadgeCount={wishlistDeals.length}
             onToggleWishlist={handleToggleWishlist}
             onClaimCoupon={handleOpenBookingModal}
             onOpenChat={handleOpenChat}
@@ -1334,6 +1590,7 @@ export default function App() {
             onDeleteStore={handleDeleteStore}
             onBroadcastPush={handleBroadcastPush}
             onRefreshDeals={fetchAllData}
+            onClearAllDemoData={handleClearAllDemoData}
           />
         )}
       </main>
@@ -1368,7 +1625,7 @@ export default function App() {
         cards={cards}
         onCardsChange={(newCards) => {
           setCards(newCards);
-          saveStoredCards(newCards);
+          saveStoredCards(newCards, userScopeKeyRef.current);
         }}
       />
 
@@ -1427,8 +1684,16 @@ export default function App() {
         isOpen={isWishlistModalOpen}
         onClose={() => setIsWishlistModalOpen(false)}
         wishlistDeals={wishlistDeals}
+        alertsEnabled={wishlistAlerts}
+        onToggleAlert={handleToggleWishlistAlert}
         onRemoveFromWishlist={handleToggleWishlist}
+        onClearWishlist={handleClearWishlist}
         onClaimCoupon={handleOpenBookingModal}
+        onAddToCart={(deal, qty = 1) => handleAddToCart(deal, qty)}
+        onOpenProductDetail={(deal) => {
+          setSelectedProductForDetail(deal);
+          playSound('click');
+        }}
       />
 
       <CatalogModal
@@ -1479,6 +1744,10 @@ export default function App() {
         onQuickAddDeal={(deal) => handleAddToCart(deal, 1)}
         onOpenCardsModal={() => {
           setIsCardsModalOpen(true);
+          playSound('click');
+        }}
+        onOpenMap={() => {
+          setIsMapModalOpen(true);
           playSound('click');
         }}
         onCheckoutCart={handleCheckoutCart}

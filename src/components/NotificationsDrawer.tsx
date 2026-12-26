@@ -18,8 +18,14 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-xs animate-fade-in">
-      <div className="bg-white w-full max-w-md h-full shadow-2xl flex flex-col overflow-hidden animate-slide-left">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-xs animate-fade-in"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white w-full max-w-md h-full shadow-2xl flex flex-col overflow-hidden animate-slide-left"
+      >
         {/* Drawer Header */}
         <div className="bg-[#0C0D0E] text-white p-4 flex items-center justify-between shadow-xs border-b border-[#D9B382]/25">
           <div className="flex items-center gap-2.5">

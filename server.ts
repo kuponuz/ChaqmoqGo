@@ -19,32 +19,11 @@ import {
   SupportedCardType,
 } from './src/utils/cardValidator';
 
-// In-memory data storage (persists during container runtime)
+// In-memory data storage (starts empty — real data only)
 let deals: Deal[] = [...INITIAL_DEALS];
 let stores: Store[] = [...INITIAL_STORES];
 let coupons: Coupon[] = [];
-let chats: ChatMessage[] = [
-  {
-    id: 'msg-1',
-    dealId: 'deal-1',
-    dealTitle: 'Kechki Tandir Somsa va Non Seti (5 dona)',
-    sender: 'buyer',
-    senderName: 'Azizbek',
-    text: 'Assalomu alaykum! Somsa hali issiqmi, hozir borib olsam bo\'ladimi?',
-    timestamp: '19:15',
-    read: true,
-  },
-  {
-    id: 'msg-2',
-    dealId: 'deal-1',
-    dealTitle: 'Kechki Tandir Somsa va Non Seti (5 dona)',
-    sender: 'vendor',
-    senderName: 'Rayhon Milliy Taomlar',
-    text: 'Va alaykum assalom! Ha, albatta, pechdan yangi uzilgan, bemalol kelib kuponni ko\'rsatsangiz bo\'ladi.',
-    timestamp: '19:17',
-    read: true,
-  }
-];
+let chats: ChatMessage[] = [];
 let notifications: AppNotification[] = [...INITIAL_NOTIFICATIONS];
 let stats: EcoStats = { ...INITIAL_STATS };
 
@@ -859,18 +838,18 @@ async function startServer() {
       savedMoney: Math.max(0, orig - disc),
       savedFoodKg: Number(savedFoodKg) || 1,
       category: category || 'Kiyim',
-      imageUrl: imageUrl || 'https://images.unsplash.com/photo-1594938298603-c8148c4dae35?w=600&auto=format&fit=crop&q=80',
+      imageUrl: imageUrl || '',
       expiresAt: new Date(Date.now() + 72 * 3600 * 1000).toISOString(),
       region: region || 'Toshkent shahri',
-      district: district || 'Yunusobod',
+      district: district || '',
       storeId: 'store-vendor-custom',
-      storeName: storeName || 'Mahalliy Hamkor Do\'kon',
-      storePhone: storePhone || '+998 90 123 45 67',
-      storeAddress: storeAddress || 'Toshkent shahri',
+      storeName: storeName || "Do'kon",
+      storePhone: storePhone || '',
+      storeAddress: storeAddress || '',
       lat: Number(lat) || 41.3111,
       lng: Number(lng) || 69.2797,
       paymentMethods: ['cash', 'card'],
-      isVerifiedStore: true,
+      isVerifiedStore: false,
       isVipTop: false,
       isKunox: Boolean(isKunox),
       isFlashSale: Boolean(isFlashSale),
@@ -1093,33 +1072,6 @@ async function startServer() {
 
     chats.push(newMsg);
 
-    // If buyer messaged, simulate automatic helpful merchant response after a short delay
-    if (sender === 'buyer') {
-      setTimeout(() => {
-        let replyText = 'Assalomu alaykum! Ha, mahsulotimiz yangi va sotuvda mavjud. Bemalol tashrif buyurib kuponingizni ko\'rsatishingiz mumkin!';
-        const lower = text.toLowerCase();
-        if (lower.includes('bormi') || lower.includes('qoldimi')) {
-          replyText = 'Ha, kupon soni cheklangan, ammo hozirda zaxirada bor. Kelishingiz mumkin!';
-        } else if (lower.includes('yetkazib') || lower.includes('dostavka')) {
-          replyText = 'Yetkazib berish Yandex Go yoki Express orqali kelishilgan holda amalga oshirilishi mumkin.';
-        } else if (lower.includes('manzil') || lower.includes('qayerda')) {
-          replyText = `Do'konimiz manzili: ${deal?.storeAddress || 'Toshkent shahri'}. Mo'ljal xaritada ko'rsatilgan!`;
-        }
-
-        const autoReply: ChatMessage = {
-          id: `msg-${Date.now() + 1}`,
-          dealId,
-          dealTitle: deal?.title || 'Aksiya',
-          sender: 'vendor',
-          senderName: deal?.storeName || 'Sotuvchi',
-          text: replyText,
-          timestamp: new Date().toLocaleTimeString('uz-UZ', { hour: '2-digit', minute: '2-digit' }),
-          read: false,
-        };
-        chats.push(autoReply);
-      }, 1200);
-    }
-
     res.status(201).json(newMsg);
   });
 
@@ -1174,41 +1126,24 @@ async function startServer() {
     expiresAt?: string;
   }
 
-  const monetizationTransactions: MonetizationTransactionRecord[] = [
-    {
-      id: 'trx-101',
-      receiptNumber: 'CHK-2026-84920',
-      fiscalSign: '93820147',
-      serviceType: 'vip_top',
-      serviceName: 'VIP Top Status (1 oy)',
-      price: 20000,
-      dealId: 'deal-jacket',
-      dealTitle: 'Erkaklar Qishki Termo Kurtkasi (Suv va Shamoldan Himoyalangan)',
-      storeId: 'store-1',
-      storeName: 'Zara & Men Style Toshkent',
-      paymentMethod: 'click',
-      phoneNumber: '+998 90 321 45 67',
-      status: 'completed',
-      createdAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(),
-      expiresAt: new Date(Date.now() + 27 * 24 * 60 * 60 * 1000).toISOString(),
-    },
-    {
-      id: 'trx-102',
-      receiptNumber: 'CHK-2026-61842',
-      fiscalSign: '47201938',
-      serviceType: 'instant_push',
-      serviceName: 'Tezkor Push-Xabar',
-      price: 10000,
-      dealId: 'deal-croissant',
-      dealTitle: 'Safia Fransuz Kruassanlari va Mini Eclair Desert To\'plami',
-      storeId: 'store-safia',
-      storeName: 'Safia Shirinliklar Uyi',
-      paymentMethod: 'payme',
-      phoneNumber: '+998 71 200 44 22',
-      status: 'completed',
-      createdAt: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000).toISOString(),
-    }
-  ];
+  const monetizationTransactions: MonetizationTransactionRecord[] = [];
+
+  // Admin: clear all in-memory demo/test records
+  app.post('/api/admin/clear-all-data', (_req, res) => {
+    deals = [];
+    stores = [];
+    coupons = [];
+    chats = [];
+    notifications = [];
+    monetizationTransactions.length = 0;
+    stats = {
+      totalReservations: 0,
+      totalMoneySavedUz: 0,
+      activeDealsCount: 0,
+      totalStoresCount: 0,
+    };
+    res.json({ success: true, message: "Barcha serverdagi e'lonlar, do'konlar, bandlar va bildirishnomalar tozalandi." });
+  });
 
   // Send SMS verification code for payment
   app.post('/api/monetization/send-payment-otp', (req, res) => {
@@ -1337,11 +1272,11 @@ async function startServer() {
       price: selected.price,
       dealId,
       dealTitle: targetDealTitle,
-      storeId: storeId || 'store-1',
-      storeName: storeName || 'Zara & Men Style Toshkent',
+      storeId: storeId || '',
+      storeName: storeName || "Do'kon",
       paymentMethod: String(paymentMethod),
       cardNumberMasked: maskedCard,
-      phoneNumber: phoneNumber || '+998 90 321 45 67',
+      phoneNumber: phoneNumber || '',
       status: 'completed',
       createdAt,
       expiresAt,
@@ -1362,7 +1297,7 @@ async function startServer() {
         amount: selected.price,
         paymentMethod: paymentMethod || 'click',
         dealTitle: targetDealTitle,
-        storeName: storeName || 'Zara & Men Style Toshkent',
+        storeName: storeName || "Do'kon",
         date: createdAt,
         vatPercent: 12,
       },

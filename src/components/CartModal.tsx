@@ -14,6 +14,7 @@ import {
   ArrowLeft,
   CheckCircle2,
   PlusCircle,
+  MapPin,
 } from 'lucide-react';
 import { CartItem, Deal, UserCard, UserProfile } from '../types';
 import { ProductImage } from './ProductImage';
@@ -36,6 +37,7 @@ interface CartModalProps {
   onToggleWishlist: (dealId: string) => void;
   onQuickAddDeal: (deal: Deal) => void;
   onOpenCardsModal: () => void;
+  onOpenMap?: () => void;
   onCheckoutCart: (
     selectedItems: CartItem[],
     paymentMethod: 'cash' | 'card',
@@ -51,8 +53,6 @@ interface CartModalProps {
     }
   ) => Promise<string[]>;
 }
-
-const FREE_DELIVERY_THRESHOLD = 150000;
 
 export const CartModal: React.FC<CartModalProps> = ({
   isOpen,
@@ -70,17 +70,16 @@ export const CartModal: React.FC<CartModalProps> = ({
   onToggleWishlist,
   onQuickAddDeal,
   onOpenCardsModal,
+  onOpenMap,
   onCheckoutCart,
 }) => {
   const [step, setStep] = useState<'cart' | 'checkout' | 'success'>('cart');
   const [showUpsell, setShowUpsell] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card'>('cash');
   const [selectedCardId, setSelectedCardId] = useState<string>('');
-  const [deliveryType, setDeliveryType] = useState<'pickup' | 'courier'>('pickup');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
-  const [deliveryAddress, setDeliveryAddress] = useState('Do\'kon manzilidan olib ketish');
   const [submitting, setSubmitting] = useState(false);
   const [checkoutError, setCheckoutError] = useState('');
   const [bookingCodes, setBookingCodes] = useState<string[]>([]);
@@ -117,10 +116,20 @@ export const CartModal: React.FC<CartModalProps> = ({
   const discountSum = Math.max(0, originalSum - finalSum);
   const allSelected = items.length > 0 && items.every((it) => it.selected);
 
-  const deliveryProgress = Math.min(100, Math.round((finalSum / FREE_DELIVERY_THRESHOLD) * 100));
-  const deliveryRemaining = Math.max(0, FREE_DELIVERY_THRESHOLD - finalSum);
-  const ringCircumference = 2 * Math.PI * 16;
-  const ringOffset = ringCircumference - (deliveryProgress / 100) * ringCircumference;
+  const uniquePickupStores = Array.from(
+    new Map(
+      (selectedItems.length > 0 ? selectedItems : items).map((it) => [
+        `${it.deal.storeName}|${it.deal.storeAddress}`,
+        {
+          name: it.deal.storeName,
+          address: it.deal.storeAddress,
+          region: it.deal.region,
+          district: it.deal.district,
+          phone: it.deal.storePhone,
+        },
+      ])
+    ).values()
+  );
 
   const activeCard = cards.find((c) => c.id === selectedCardId) || cards[0];
 
@@ -154,10 +163,6 @@ export const CartModal: React.FC<CartModalProps> = ({
         setCheckoutError('Iltimos, avval bank kartangizni ulang');
         return;
       }
-      if (activeCard.balance < finalSum) {
-        setCheckoutError('Tanlangan kartada mablag\' yetarli emas. Boshqa karta yoki olganda to\'lashni tanlang.');
-        return;
-      }
     }
 
     setCheckoutError('');
@@ -178,12 +183,12 @@ export const CartModal: React.FC<CartModalProps> = ({
         paymentMethod,
         fullName,
         customerPhone.trim(),
-        deliveryType === 'pickup' ? 'Sotuvchi do\'konidan olib ketish' : deliveryAddress.trim(),
+        "Sotuvchi do'konidan olib ketish",
         cardDetails,
         {
           firstName: firstName.trim(),
           lastName: lastName.trim(),
-          deliveryType,
+          deliveryType: 'pickup',
           paymentSubType: paymentMethod === 'card' ? 'online_card' : 'on_delivery_cash_or_card',
         }
       );
@@ -306,10 +311,25 @@ export const CartModal: React.FC<CartModalProps> = ({
                   )}
                 </div>
 
-                {/* Delivery subtitle */}
-                <div>
-                  <span className="text-[11px] text-neutral-500 block">ChaqmoqGo yetkazib berishi</span>
-                  <h3 className="text-base font-black text-neutral-900">Ertaga yetkazib beramiz</h3>
+                {/* Pickup subtitle */}
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <span className="text-[11px] text-neutral-500 block">ChaqmoqGo band qilish (olib ketish)</span>
+                    <h3 className="text-base font-black text-neutral-900">Do'kondan o'zingiz borib olasiz</h3>
+                  </div>
+                  {onOpenMap && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenMap();
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      <MapPin className="w-3.5 h-3.5 text-amber-600" />
+                      <span>Yaqin do'konlarni xaritada ko'rish</span>
+                    </button>
+                  )}
                 </div>
 
                 {/* Items */}
@@ -493,52 +513,48 @@ export const CartModal: React.FC<CartModalProps> = ({
                 )}
               </div>
 
-              {/* Right Column: Free Delivery Ring + Order Summary */}
+              {/* Right Column: Pickup Info + Order Summary */}
               <div className="lg:col-span-4 space-y-4">
-                {/* Delivery Threshold Card */}
+                {/* Store Pickup Card */}
                 <div className="bg-white rounded-3xl border border-neutral-200 overflow-hidden shadow-xs">
-                  <div className="bg-amber-50 px-4 py-3 flex items-center justify-between gap-3 border-b border-amber-100">
-                    <div className="flex items-center gap-3">
-                      <svg className="w-10 h-10 -rotate-90 shrink-0" viewBox="0 0 40 40">
-                        <circle
-                          cx="20"
-                          cy="20"
-                          r="16"
-                          fill="none"
-                          stroke="#FDE68A"
-                          strokeWidth="3.5"
-                        />
-                        <circle
-                          cx="20"
-                          cy="20"
-                          r="16"
-                          fill="none"
-                          stroke="#D97706"
-                          strokeWidth="3.5"
-                          strokeDasharray={ringCircumference}
-                          strokeDashoffset={ringOffset}
-                          strokeLinecap="round"
-                        />
-                      </svg>
-                      <div className="text-xs leading-snug">
-                        {deliveryRemaining === 0 ? (
-                          <span className="font-extrabold text-neutral-950">
-                            Kuryer orqali bepul yetkazish faollashdi!
-                          </span>
-                        ) : (
-                          <>
-                            <span className="font-extrabold text-neutral-950 tabular-nums">
-                              Yana {deliveryRemaining.toLocaleString()} so'mga tovar qo'shing
-                            </span>{' '}
-                            <span className="text-amber-900">va bepul kuryer yetkazishga ega bo'ling</span>
-                          </>
-                        )}
-                      </div>
+                  <div className="bg-amber-50 px-4 py-3 flex items-start gap-3 border-b border-amber-100">
+                    <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                      <MapPin className="w-5 h-5" />
+                    </div>
+                    <div className="text-xs leading-snug">
+                      <span className="font-extrabold text-neutral-950 block">
+                        Do'kondan borib olish — bepul
+                      </span>
+                      <span className="text-amber-900">
+                        Hozircha kuryer yo'q: bron kodini olib, o'zingizga yaqin do'konga borib olasiz.
+                      </span>
                     </div>
                   </div>
-                  <div className="px-4 py-3 flex items-center justify-between text-xs text-neutral-600 font-medium">
-                    <span>Do'kondan olib ketish har doim bepul</span>
-                    <ChevronRight className="w-4 h-4 text-neutral-400" />
+                  <div className="px-4 py-3 space-y-2 text-xs text-neutral-700">
+                    {uniquePickupStores.slice(0, 2).map((store) => (
+                      <div key={`${store.name}-${store.address}`} className="flex items-start gap-2">
+                        <MapPin className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <div className="font-bold text-neutral-900 truncate">{store.name}</div>
+                          <div className="text-[11px] text-neutral-500 line-clamp-1">
+                            {store.region}, {store.district} — {store.address}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                    {onOpenMap && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenMap();
+                        }}
+                        className="w-full mt-1 py-2 px-3 bg-neutral-100 hover:bg-amber-50 text-neutral-800 hover:text-amber-900 font-bold rounded-xl text-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                      >
+                        <MapPin className="w-3.5 h-3.5 text-amber-600" />
+                        <span>Xaritada do'konlarni ko'rish</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -595,54 +611,52 @@ export const CartModal: React.FC<CartModalProps> = ({
                   </div>
                 )}
 
-                {/* Delivery method */}
+                {/* Pickup store location (no courier delivery yet) */}
                 <div className="bg-white rounded-3xl border border-neutral-200 p-5 space-y-3 shadow-xs">
-                  <h3 className="text-sm sm:text-base font-black text-neutral-900">
-                    1. Yetkazib berish va qabul qilish usuli
-                  </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setDeliveryType('pickup')}
-                      className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
-                        deliveryType === 'pickup'
-                          ? 'border-[#0C0D0E] bg-amber-50/70'
-                          : 'border-neutral-200 hover:border-neutral-300'
-                      }`}
-                    >
-                      <div className="text-xs sm:text-sm font-extrabold text-neutral-900">
-                        Do'kondan olib ketish
-                      </div>
-                      <div className="text-xs text-amber-700 font-bold mt-0.5">
-                        Bepul • Sotuvchi manzilidan
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeliveryType('courier')}
-                      className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
-                        deliveryType === 'courier'
-                          ? 'border-[#0C0D0E] bg-amber-50/70'
-                          : 'border-neutral-200 hover:border-neutral-300'
-                      }`}
-                    >
-                      <div className="text-xs sm:text-sm font-extrabold text-neutral-900">
-                        Kuryer orqali eshikkacha
-                      </div>
-                      <div className="text-xs text-neutral-500 mt-0.5">Kelishilgan vaqtda yetkaziladi</div>
-                    </button>
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <h3 className="text-sm sm:text-base font-black text-neutral-900">
+                      1. Olib ketish manzili (Do'kondan)
+                    </h3>
+                    {onOpenMap && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenMap();
+                        }}
+                        className="text-xs font-extrabold text-amber-700 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <MapPin className="w-3.5 h-3.5" />
+                        <span>Xaritada ko'rish</span>
+                      </button>
+                    )}
                   </div>
-
-                  {deliveryType === 'courier' && (
-                    <input
-                      type="text"
-                      value={deliveryAddress}
-                      onChange={(e) => setDeliveryAddress(e.target.value)}
-                      placeholder="Yetkazib berish manzilini kiriting (ko'cha, uy, xonadon)"
-                      className="w-full bg-neutral-50 border border-neutral-200 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:bg-white"
-                      required
-                    />
-                  )}
+                  <div className="p-3.5 rounded-2xl border border-[#0C0D0E] bg-amber-50/70 space-y-2">
+                    <div className="text-xs sm:text-sm font-extrabold text-neutral-900">
+                      O'zingizga yaqin do'konga borib olib ketish — Bepul
+                    </div>
+                    <p className="text-[11px] text-neutral-600">
+                      Hozircha kuryer xizmati yo'q. Band qilgan mahsulotingiz 24 soat davomida do'konda siz uchun saqlanadi.
+                    </p>
+                    <div className="pt-1 space-y-1.5">
+                      {uniquePickupStores.map((store) => (
+                        <div
+                          key={`${store.name}-${store.address}`}
+                          className="bg-white rounded-xl border border-amber-200/80 px-3 py-2 flex items-start justify-between gap-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-bold text-neutral-900">{store.name}</div>
+                            <div className="text-[11px] text-neutral-600">
+                              {store.region}, {store.district} — {store.address}
+                            </div>
+                          </div>
+                          <span className="text-[11px] font-bold text-amber-800 whitespace-nowrap shrink-0">
+                            {store.phone}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                 </div>
 
                 {/* Recipient info: 3 separate fields */}
@@ -712,7 +726,10 @@ export const CartModal: React.FC<CartModalProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <button
                       type="button"
-                      onClick={() => setPaymentMethod('card')}
+                      onClick={() => {
+                        setPaymentMethod('card');
+                        setCheckoutError('');
+                      }}
                       className={`p-3.5 rounded-2xl border flex items-center gap-3 text-left transition-all cursor-pointer ${
                         paymentMethod === 'card'
                           ? 'border-[#0C0D0E] bg-amber-50/70 ring-1 ring-[#0C0D0E]'
@@ -730,7 +747,10 @@ export const CartModal: React.FC<CartModalProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => setPaymentMethod('cash')}
+                      onClick={() => {
+                        setPaymentMethod('cash');
+                        setCheckoutError('');
+                      }}
                       className={`p-3.5 rounded-2xl border flex items-center gap-3 text-left transition-all cursor-pointer ${
                         paymentMethod === 'cash'
                           ? 'border-[#0C0D0E] bg-amber-50/70 ring-1 ring-[#0C0D0E]'
@@ -784,10 +804,10 @@ export const CartModal: React.FC<CartModalProps> = ({
                                   {selected && <Check className="w-4 h-4 text-amber-600" />}
                                 </div>
                                 <div className="text-xs text-neutral-600 font-mono mt-0.5">{c.maskedNumber}</div>
-                                <div className="text-[11px] text-amber-700 font-bold mt-1 tabular-nums">
+                                <div className="text-[11px] text-amber-700 font-bold mt-1">
                                   {c.verificationMode === 'live_gateway'
-                                    ? '✓ Bank orqali tasdiqlangan'
-                                    : `Sinov balansi: ${c.balance.toLocaleString()} so'm`}
+                                    ? '✓ Bank orqali tasdiqlangan (Payme)'
+                                    : '✓ Ulangan (onlayn shlyuz ulanishi kutilmoqda)'}
                                 </div>
                               </button>
                             );
@@ -814,7 +834,7 @@ export const CartModal: React.FC<CartModalProps> = ({
                     </span>
                   </div>
                   <div className="flex justify-between text-neutral-600">
-                    <span>Yetkazib berish</span>
+                    <span>Olib ketish (Do'kondan)</span>
                     <span className="font-extrabold text-emerald-700">Bepul</span>
                   </div>
                 </div>
@@ -849,10 +869,10 @@ export const CartModal: React.FC<CartModalProps> = ({
                 <CheckCircle2 className="w-9 h-9" />
               </div>
               <h3 className="text-xl font-black text-neutral-900">
-                Buyurtmangiz qabul qilindi!
+                Buyurtmangiz band qilindi!
               </h3>
               <p className="text-sm text-neutral-600">
-                Ertaga yetkazib beriladi. Qabul qilish kodlaringiz:
+                Do'konga borib, quyidagi kodni ko'rsating va mahsulotingizni chegirma narxida olib keting (24 soat davomida saqlanadi):
               </p>
               <div className="flex flex-wrap justify-center gap-2">
                 {bookingCodes.map((code) => (
@@ -864,6 +884,21 @@ export const CartModal: React.FC<CartModalProps> = ({
                   </span>
                 ))}
               </div>
+              {onOpenMap && (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenMap();
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                  >
+                    <MapPin className="w-3.5 h-3.5 text-amber-600" />
+                    <span>Do'kon manzilini xaritada ko'rish</span>
+                  </button>
+                </div>
+              )}
               <button
                 type="button"
                 onClick={onClose}

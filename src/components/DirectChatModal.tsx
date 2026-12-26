@@ -21,8 +21,8 @@ interface DirectChatModalProps {
 
 const QUICK_QUESTIONS = [
   'Assalomu alaykum, hali bormi?',
-  'Yetkazib berish xizmati bormi?',
-  'Soat nechagacha ish laysiz?',
+  "Do'koningiz aniq qaysi manzilda?",
+  'Soat nechagacha ishlaysiz?',
   'Sifat kafolatlanganmi?',
 ];
 
@@ -96,15 +96,6 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
           senderName: currentUser.name || 'Xaridor',
         }),
       });
-      // Refresh shortly to pick up the simulated response
-      setTimeout(async () => {
-        const res = await fetch(`/api/chat/${deal.id}`);
-        if (res.ok) {
-          const data = await res.json();
-          setMessages(data);
-          playSound('claim');
-        }
-      }, 1500);
     } catch (err) {
       console.error('Xabar yuborishda xatolik:', err);
     } finally {
@@ -113,8 +104,14 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-fade-in">
-      <div className="relative bg-white rounded-3xl max-w-lg w-full h-[600px] max-h-[90vh] shadow-2xl border border-[#D9B382]/30 flex flex-col overflow-hidden">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-fade-in"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="relative bg-white rounded-3xl max-w-lg w-full h-[600px] max-h-[90vh] shadow-2xl border border-[#D9B382]/30 flex flex-col overflow-hidden"
+      >
         {/* Chat Header */}
         <div className="bg-[#0C0D0E] text-white p-4 flex items-center justify-between shadow-md border-b border-[#D9B382]/25">
           <div className="flex items-center gap-3">
@@ -174,7 +171,7 @@ export const DirectChatModal: React.FC<DirectChatModalProps> = ({
                 Sotuvchiga to'g'ridan-to'g'ri xabar yuboring!
               </p>
               <p className="text-[11px] text-neutral-400 mt-1 max-w-xs mx-auto">
-                Mahsulot sifati, yetkazib berish yoki zaxirasi haqida tezkor javob oling.
+                Mahsulot sifati, do'kon manzili yoki zaxirasi haqida tezkor javob oling.
               </p>
             </div>
           ) : (

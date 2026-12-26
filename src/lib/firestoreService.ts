@@ -9,11 +9,11 @@ import {
   query,
   where,
   orderBy,
-  limit
+  limit,
+  increment
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { Deal, Store, Reservation, AppNotification, PlatformStats, UserProfile } from '../types';
-import { INITIAL_DEALS, INITIAL_STORES, INITIAL_NOTIFICATIONS, INITIAL_STATS } from '../data/initialData';
 
 // Firestore collection names
 const DEALS_COLLECTION = 'deals';
@@ -24,37 +24,8 @@ const STATS_COLLECTION = 'stats';
 const USERS_COLLECTION = 'users';
 
 export async function initFirestoreSeed(): Promise<void> {
-  try {
-    const dealsSnap = await getDocs(collection(db, DEALS_COLLECTION));
-    const deletedDealIds = getDeletedDealIds();
-    if (dealsSnap.empty && deletedDealIds.length === 0) {
-      console.log('Seeding initial deals into Firestore...');
-      for (const deal of INITIAL_DEALS) {
-        await setDoc(doc(db, DEALS_COLLECTION, deal.id), deal);
-      }
-    }
-
-    const storesSnap = await getDocs(collection(db, STORES_COLLECTION));
-    const deletedIds = getDeletedStoreIds();
-    if (storesSnap.empty && deletedIds.length === 0) {
-      console.log('Seeding initial stores into Firestore...');
-      for (const store of INITIAL_STORES) {
-        await setDoc(doc(db, STORES_COLLECTION, store.id), store);
-      }
-    }
-
-    const notifsSnap = await getDocs(collection(db, NOTIFICATIONS_COLLECTION));
-    if (notifsSnap.empty) {
-      for (const n of INITIAL_NOTIFICATIONS) {
-        await setDoc(doc(db, NOTIFICATIONS_COLLECTION, n.id), n);
-      }
-    }
-
-    const statsDoc = doc(db, STATS_COLLECTION, 'global');
-    await setDoc(statsDoc, INITIAL_STATS, { merge: true });
-  } catch (err) {
-    console.warn('Firestore initial check / seed error:', err);
-  }
+  // Demo seeding intentionally disabled for real production launch.
+  return;
 }
 
 const CUSTOM_DEALS_CACHE_KEY = 'aksiyago_custom_deals';
@@ -172,8 +143,6 @@ export async function fetchDealsFromFirestore(): Promise<Deal[]> {
     let remoteDeals: Deal[] = [];
     if (!snap.empty) {
       remoteDeals = snap.docs.map((d) => ({ ...d.data(), id: d.id } as Deal));
-    } else {
-      remoteDeals = INITIAL_DEALS;
     }
 
     // Merge any locally cached custom deals not yet present in remoteDeals
@@ -186,13 +155,7 @@ export async function fetchDealsFromFirestore(): Promise<Deal[]> {
     return merged.filter(isDealNotDeleted);
   } catch (err) {
     logFirestoreError(err, OperationType.GET, DEALS_COLLECTION);
-    const merged = [...INITIAL_DEALS];
-    cached.forEach((cd) => {
-      if (!merged.some((r) => r.id === cd.id)) {
-        merged.unshift(cd);
-      }
-    });
-    return merged.filter(isDealNotDeleted);
+    return cached.filter(isDealNotDeleted);
   }
 }
 
@@ -205,10 +168,10 @@ export async function fetchStoresFromFirestore(): Promise<Store[]> {
         .map((d) => ({ ...d.data(), id: d.id } as Store))
         .filter((s) => !deletedStoreIds.has(s.id));
     }
-    return INITIAL_STORES.filter((s) => !deletedStoreIds.has(s.id));
+    return [];
   } catch (err) {
     logFirestoreError(err, OperationType.GET, STORES_COLLECTION);
-    return INITIAL_STORES.filter((s) => !deletedStoreIds.has(s.id));
+    return [];
   }
 }
 
@@ -411,10 +374,126 @@ export async function markReservationCompletedInFirestore(bookingId: string): Pr
 
 export async function saveUserToFirestore(user: UserProfile): Promise<void> {
   try {
-    await setDoc(doc(db, USERS_COLLECTION, user.id), user);
+    await setDoc(doc(db, USERS_COLLECTION, user.id), stripUndefined(user), { merge: true });
   } catch (err) {
-    console.warn('Firestore user save warning:', err);
+    logFirestoreError(err, OperationType.WRITE, `${USERS_COLLECTION}/${user.id}`);
   }
+}
+
+export async function updateUserWishlistInFirestore(
+  userId: string,
+  wishlistIds: string[],
+  wishlistAlerts: Record<string, boolean>
+): Promise<void> {
+  if (!userId) return;
+  const safeIds = Array.from(new Set(wishlistIds.filter((id) => typeof id === 'string' && id.length > 0 && id.length <= 128))).slice(0, 100);
+  try {
+    await setDoc(
+      doc(db, USERS_COLLECTION, userId),
+      {
+        wishlistIds: safeIds,
+        wishlistAlerts,
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    logFirestoreError(err, OperationType.UPDATE, `${USERS_COLLECTION}/${userId}`);
+  }
+}
+
+export async function updateUserCartInFirestore(
+  userId: string,
+  cartItems: Array<{ dealId: string; quantity: number; selectedVariant?: string; selected: boolean }>
+): Promise<void> {
+  if (!userId) return;
+  const safeCart = cartItems
+    .filter((it) => typeof it.dealId === 'string' && it.dealId.length > 0 && it.dealId.length <= 128 && it.quantity > 0)
+    .slice(0, 100)
+    .map((it) =>
+      stripUndefined({
+        dealId: it.dealId,
+        quantity: Math.min(999, Math.floor(it.quantity)),
+        selectedVariant: it.selectedVariant ? String(it.selectedVariant).slice(0, 80) : undefined,
+        selected: Boolean(it.selected),
+      })
+    );
+  try {
+    await setDoc(
+      doc(db, USERS_COLLECTION, userId),
+      {
+        cartItems: safeCart,
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    logFirestoreError(err, OperationType.UPDATE, `${USERS_COLLECTION}/${userId}`);
+  }
+}
+
+export async function clearAllFirestoreDemoData(): Promise<{
+  deletedDeals: number;
+  deletedStores: number;
+  deletedReservations: number;
+  deletedNotifications: number;
+  blockedCollections: string[];
+}> {
+  const result = {
+    deletedDeals: 0,
+    deletedStores: 0,
+    deletedReservations: 0,
+    deletedNotifications: 0,
+    blockedCollections: [] as string[],
+  };
+
+  try {
+    localStorage.removeItem(CUSTOM_DEALS_CACHE_KEY);
+    localStorage.removeItem(DELETED_DEALS_CACHE_KEY);
+    localStorage.removeItem(DELETED_STORES_CACHE_KEY);
+  } catch {
+    // ignore
+  }
+
+  const wipeCollection = async (name: string): Promise<number | null> => {
+    try {
+      const snap = await getDocs(collection(db, name));
+      await Promise.all(snap.docs.map((d) => deleteDoc(doc(db, name, d.id))));
+      return snap.size;
+    } catch (err) {
+      logFirestoreError(err, OperationType.DELETE, name);
+      result.blockedCollections.push(name);
+      return null;
+    }
+  };
+
+  const dCount = await wipeCollection(DEALS_COLLECTION);
+  if (dCount !== null) result.deletedDeals = dCount;
+
+  const sCount = await wipeCollection(STORES_COLLECTION);
+  if (sCount !== null) result.deletedStores = sCount;
+
+  const rCount = await wipeCollection(RESERVATIONS_COLLECTION);
+  if (rCount !== null) result.deletedReservations = rCount;
+
+  const nCount = await wipeCollection(NOTIFICATIONS_COLLECTION);
+  if (nCount !== null) result.deletedNotifications = nCount;
+
+  try {
+    const zeroStats: PlatformStats = {
+      totalReservations: 0,
+      totalMoneySavedUz: 0,
+      activeDealsCount: 0,
+      totalStoresCount: 0,
+      totalSavedFoodKg: 0,
+      co2PreventedKg: 0,
+      totalCouponsClaimed: 0,
+      totalPlatformRevenueUz: 0,
+    };
+    await setDoc(doc(db, STATS_COLLECTION, 'global'), zeroStats);
+  } catch (err) {
+    logFirestoreError(err, OperationType.WRITE, `${STATS_COLLECTION}/global`);
+  }
+
+  return result;
 }
 
 export async function fetchUserById(userId: string): Promise<UserProfile | null> {
@@ -476,6 +555,70 @@ export async function saveAdminPhoneNumbers(phones: string[]): Promise<void> {
     });
   } catch (err) {
     console.warn('Error saving admin phones to Firestore:', err);
+  }
+}
+
+export async function saveStoreToFirestore(store: Store): Promise<void> {
+  if (!store.id) return;
+  try {
+    await setDoc(doc(db, STORES_COLLECTION, store.id), stripUndefined(store), { merge: true });
+  } catch (err) {
+    logFirestoreError(err, OperationType.WRITE, `${STORES_COLLECTION}/${store.id}`);
+  }
+}
+
+export async function fetchNotificationsFromFirestore(): Promise<AppNotification[]> {
+  try {
+    const snap = await getDocs(query(collection(db, NOTIFICATIONS_COLLECTION), limit(50)));
+    return snap.docs.map((d) => ({ ...d.data(), id: d.id } as AppNotification));
+  } catch (err) {
+    logFirestoreError(err, OperationType.GET, NOTIFICATIONS_COLLECTION);
+    return [];
+  }
+}
+
+export async function saveNotificationToFirestore(notif: AppNotification): Promise<void> {
+  try {
+    await setDoc(doc(db, NOTIFICATIONS_COLLECTION, notif.id), stripUndefined(notif));
+  } catch (err) {
+    logFirestoreError(err, OperationType.WRITE, `${NOTIFICATIONS_COLLECTION}/${notif.id}`);
+  }
+}
+
+export async function fetchStatsFromFirestore(): Promise<PlatformStats | null> {
+  try {
+    const snap = await getDoc(doc(db, STATS_COLLECTION, 'global'));
+    if (snap.exists()) {
+      return snap.data() as PlatformStats;
+    }
+  } catch (err) {
+    logFirestoreError(err, OperationType.GET, `${STATS_COLLECTION}/global`);
+  }
+  return null;
+}
+
+export async function recordReservationStatsInFirestore(
+  savedMoneyUz: number,
+  savedFoodKg = 0,
+  couponsCount = 1
+): Promise<void> {
+  const safeSaved = Math.max(0, Math.round(savedMoneyUz));
+  const safeFood = Math.max(0, Number(savedFoodKg) || 0);
+  const safeCount = Math.max(1, Math.floor(couponsCount));
+  try {
+    await setDoc(
+      doc(db, STATS_COLLECTION, 'global'),
+      {
+        totalReservations: increment(safeCount),
+        totalCouponsClaimed: increment(safeCount),
+        totalMoneySavedUz: increment(safeSaved),
+        totalSavedFoodKg: increment(safeFood),
+        co2PreventedKg: increment(Number((safeFood * 2.5).toFixed(2))),
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    logFirestoreError(err, OperationType.UPDATE, `${STATS_COLLECTION}/global`);
   }
 }
 
