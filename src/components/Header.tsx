@@ -152,7 +152,7 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
 
       {/* Main navigation header */}
-      <div className="max-w-[1720px] mx-auto px-2.5 sm:px-4 py-2.5 flex items-center justify-between gap-2 sm:gap-3">
+      <div className="max-w-[1720px] mx-auto px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2 sm:gap-3">
         {/* Left: Brand Logo, Katalog, Region & Map */}
         <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink">
           <button
@@ -165,20 +165,20 @@ export const Header: React.FC<HeaderProps> = ({
               src="/assets/aistudio/chaqmoqgo-kinetic-c-horizontal_67a71855.png"
               alt="ChaqmoqGo"
               referrerPolicy="no-referrer"
-              className="h-8 sm:h-9 w-auto object-contain group-hover:opacity-90 transition-opacity"
+              className="h-8 sm:h-9 w-auto max-w-[170px] sm:max-w-none object-contain object-left group-hover:opacity-90 transition-opacity"
             />
           </button>
 
-          {/* Prominent "Katalog" Button */}
+          {/* Prominent "Katalog" Button (desktop only; mobile uses bottom nav) */}
           {onOpenCatalog && (
             <button
               type="button"
               onClick={onOpenCatalog}
-              className="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 bg-[#0C0D0E] hover:bg-neutral-800 text-white font-extrabold text-xs rounded-xl border border-[#D9B382]/40 shadow-xs transition-all cursor-pointer active:scale-[0.98] shrink-0 whitespace-nowrap"
+              className="hidden lg:flex items-center gap-1.5 px-3.5 py-2 bg-[#0C0D0E] hover:bg-neutral-800 text-white font-extrabold text-xs rounded-xl border border-[#D9B382]/40 shadow-xs transition-all cursor-pointer active:scale-[0.98] shrink-0 whitespace-nowrap"
               title="Katalog"
             >
-              <Grid className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400" />
-              <span className="hidden sm:inline text-xs">Katalog</span>
+              <Grid className="w-4 h-4 text-amber-400" />
+              <span className="text-xs">Katalog</span>
             </button>
           )}
 
@@ -222,30 +222,15 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Right: Action Controls & Profile */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {/* Quick Region Pill on Mobile & Tablet */}
-          {currentRole === 'buyer' && (
-            <button
-              type="button"
-              onClick={onOpenMap}
-              className="lg:hidden flex items-center gap-1 px-2 py-1.5 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 rounded-xl text-[11px] font-bold transition-colors cursor-pointer shrink-0"
-              title="Hudud va Xarita"
-            >
-              <MapPin className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-              <span className="truncate max-w-[68px]">
-                {useGps ? 'GPS' : (selectedRegion || 'Hudud').replace(' viloyati', '').replace(' shahri', '')}
-              </span>
-            </button>
-          )}
-
-          {/* Wishlist (Sevimlilar) button */}
+          {/* Wishlist (Sevimlilar) button (desktop only; mobile uses bottom nav) */}
           {currentRole === 'buyer' && (
             <button
               type="button"
               onClick={onOpenWishlist}
-              className="relative p-2 rounded-xl border border-neutral-200 hover:border-rose-300 text-neutral-700 hover:text-rose-600 hover:bg-rose-50/60 transition-all cursor-pointer shrink-0"
+              className="hidden lg:inline-flex items-center justify-center relative p-2 rounded-xl border border-neutral-200 hover:border-rose-300 text-neutral-700 hover:text-rose-600 hover:bg-rose-50/60 transition-all cursor-pointer shrink-0"
               title="Saqlangan sevimlilar (Wishlist)"
             >
-              <Heart className={`w-4 h-4 sm:w-4.5 sm:h-4.5 ${wishlistCount > 0 ? 'text-rose-500 fill-rose-500' : ''}`} />
+              <Heart className={`w-4.5 h-4.5 ${wishlistCount > 0 ? 'text-rose-500 fill-rose-500' : ''}`} />
               {wishlistCount > 0 && (
                 <span className="absolute -top-1.5 -right-1.5 bg-rose-600 text-white text-[10px] font-black min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center shadow-xs tabular-nums">
                   {wishlistCount}
@@ -254,12 +239,12 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           )}
 
-          {/* Shopping Cart button (Savat) */}
+          {/* Shopping Cart button (Savat) (desktop only; mobile uses bottom nav) */}
           {currentRole === 'buyer' && onOpenCart && (
             <button
               type="button"
               onClick={onOpenCart}
-              className="relative flex items-center gap-1.5 px-2 sm:px-2.5 py-2 bg-amber-50 hover:bg-amber-100 text-neutral-950 font-extrabold text-xs rounded-xl border border-amber-200 transition-all cursor-pointer whitespace-nowrap shrink-0"
+              className="hidden lg:flex relative items-center gap-1.5 px-2.5 py-2 bg-amber-50 hover:bg-amber-100 text-neutral-950 font-extrabold text-xs rounded-xl border border-amber-200 transition-all cursor-pointer whitespace-nowrap shrink-0"
               title="Savatingiz"
             >
               <ShoppingBag className="w-4 h-4 text-amber-600" />
@@ -272,12 +257,12 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           )}
 
-          {/* Active reservations button (Band qilinganlar) */}
+          {/* Active reservations button (Band qilinganlar) (desktop only; mobile uses bottom nav) */}
           {currentRole === 'buyer' && (
             <button
               type="button"
               onClick={onOpenCoupons}
-              className="relative flex items-center gap-1 px-2 sm:px-2.5 py-2 bg-[#0C0D0E] hover:bg-neutral-800 text-white font-extrabold text-xs rounded-xl shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+              className="hidden lg:flex relative items-center gap-1 px-2.5 py-2 bg-[#0C0D0E] hover:bg-neutral-800 text-white font-extrabold text-xs rounded-xl shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
               title="Mening band qilgan buyurtmalarim"
             >
               <Ticket className="w-4 h-4 text-amber-400" />

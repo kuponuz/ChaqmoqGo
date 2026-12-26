@@ -288,7 +288,61 @@ export const ClientView: React.FC<ClientViewProps> = ({
   const isInlineMapVisible = useGps || showInlineMap;
 
   return (
-    <div className="space-y-4 sm:space-y-6 pb-16">
+    <div className="space-y-6 sm:space-y-8 pb-16">
+      {/* Top ChaqmoqGo Hero Banner (Real live metrics, pickup-only) */}
+      <section className="relative rounded-3xl sm:rounded-4xl p-5 sm:p-8 lg:p-10 text-white shadow-xl overflow-hidden bg-gradient-to-br from-[#0C0D0E] via-neutral-900 to-stone-950 border border-[#D9B382]/30">
+        <div className="absolute top-0 right-0 -mr-24 -mt-24 w-96 h-96 bg-amber-500/15 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute bottom-0 left-1/4 -mb-24 w-80 h-80 bg-orange-500/10 rounded-full blur-3xl pointer-events-none" />
+
+        <div className="relative z-10 max-w-4xl">
+          <div className="flex items-center gap-2.5 flex-wrap mb-3 sm:mb-4">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-400">
+              <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+              <span>O'zbekistonning Tezkor Chegirmalar va Band Qilish Platformasi</span>
+            </span>
+          </div>
+
+          <h1 className="text-2xl sm:text-4xl lg:text-5xl font-black tracking-tight text-white leading-tight text-balance">
+            ChaqmoqGo — Qaynoq Chegirmalar, <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-amber-400 to-orange-400">Arzon Narxlar!</span>
+          </h1>
+
+          <p className="text-xs sm:text-base text-neutral-300 mt-2.5 sm:mt-3.5 leading-relaxed max-w-2xl font-normal hidden sm:block">
+            O'zingizga yaqin do'konlarning chegirmalarini xaritadan toping, mahsulotni oldindan band qiling va borib olib keting.
+          </p>
+
+          {/* Real Live Metrics Bar */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3.5 mt-4 sm:mt-7 pt-4 sm:pt-6 border-t border-white/10 text-xs">
+            <div className="bg-white/5 border border-white/10 rounded-2xl p-2.5 sm:p-3.5 backdrop-blur-md hover:bg-white/10 transition-colors">
+              <span className="text-neutral-400 text-[10px] sm:text-xs font-semibold block">Tejalgan mablag':</span>
+              <span className="text-sm sm:text-xl font-black text-white mt-0.5 block truncate tabular-nums">
+                {(stats.totalMoneySavedUz || 0).toLocaleString()} <span className="text-[10px] font-normal text-neutral-400">so'm</span>
+              </span>
+            </div>
+
+            <div className="bg-white/5 border border-white/10 rounded-2xl p-2.5 sm:p-3.5 backdrop-blur-md hover:bg-white/10 transition-colors">
+              <span className="text-neutral-400 text-[10px] sm:text-xs font-semibold block">Muvaffaqiyatli bandlik:</span>
+              <span className="text-sm sm:text-xl font-black text-amber-400 mt-0.5 block tabular-nums">
+                {(stats.totalReservations || 0).toLocaleString()} ta
+              </span>
+            </div>
+
+            <div className="bg-white/5 border border-white/10 rounded-2xl p-2.5 sm:p-3.5 backdrop-blur-md hover:bg-white/10 transition-colors">
+              <span className="text-neutral-400 text-[10px] sm:text-xs font-semibold block">Hududiy qamrov:</span>
+              <span className="text-sm sm:text-xl font-black text-white mt-0.5 block">
+                14 ta viloyat
+              </span>
+            </div>
+
+            <div className="bg-white/5 border border-white/10 rounded-2xl p-2.5 sm:p-3.5 backdrop-blur-md hover:bg-white/10 transition-colors">
+              <span className="text-neutral-400 text-[10px] sm:text-xs font-semibold block">Hamkor do'konlar:</span>
+              <span className="text-sm sm:text-xl font-black text-amber-300 mt-0.5 block tabular-nums">
+                {stores.length} ta
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Search, Location Filter & Category Bar */}
       <div className="bg-white rounded-3xl p-4 sm:p-5 shadow-xs border border-neutral-200 space-y-4">
         <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3">
